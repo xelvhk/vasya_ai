@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import importlib.util
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,12 @@ import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_APP_NAME = "Vasya AI"
+EVENTKIT_PURPOSE_STRINGS = {
+    "NSCalendarsFullAccessUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",
+    "NSRemindersFullAccessUsageDescription": "Vasya AI reads reminder lists selected for Eva project sync. It does not change reminders.",
+    "NSCalendarsUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",
+    "NSRemindersUsageDescription": "Vasya AI reads reminder lists selected for Eva project sync. It does not change reminders.",
+}
 
 
 @dataclass(frozen=True)
@@ -103,8 +110,23 @@ def run_build(
         env=pyinstaller_environment(config),
         check=True,
     )
+    add_eventkit_purpose_strings(config.dist_path / f"{config.app_name}.app")
     print(f"Built app prototype under: {config.dist_path}")
     return 0
+
+
+def add_eventkit_purpose_strings(app_path: Path) -> None:
+    plist_path = app_path / "Contents" / "Info.plist"
+    with plist_path.open("rb") as file:
+        plist = plistlib.load(file)
+    plist.update(EVENTKIT_PURPOSE_STRINGS)
+    with plist_path.open("wb") as file:
+        plistlib.dump(plist, file)
+    # PyInstaller signs the bundle before this metadata is added. Restore its
+    # prototype ad-hoc signature so macOS can still launch it.
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(app_path)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app_path)], check=True)
 
 
 def resolve_pyinstaller(root_dir: Path) -> str | None:
@@ -115,7 +137,7 @@ def resolve_pyinstaller(root_dir: Path) -> str | None:
 
 
 def pyinstaller_command(config: MacOSAppBuildConfig, *, pyinstaller: str) -> list[str]:
-    return [
+    command = [
         pyinstaller,
         "--noconfirm",
         "--clean",
@@ -133,8 +155,11 @@ def pyinstaller_command(config: MacOSAppBuildConfig, *, pyinstaller: str) -> lis
         f"{config.assets_path}{os.pathsep}assets",
         "--add-data",
         f"{config.root_dir / 'scripts' / 'run_silero_tts.py'}{os.pathsep}scripts",
-        str(config.entrypoint),
     ]
+    if importlib.util.find_spec("EventKit") is not None:
+        command.extend(("--hidden-import", "EventKit"))
+    command.append(str(config.entrypoint))
+    return command
 
 
 def pyinstaller_environment(config: MacOSAppBuildConfig) -> dict[str, str]:

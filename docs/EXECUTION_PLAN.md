@@ -32,8 +32,8 @@ item `IN PROGRESS`. Update it in the same commit that completes a slice.
   policy, provenance, cursor, lightweight readiness registry, and the Eva
   EventKit descriptor/platform availability adapter.
 - Current implementation item: Eva ingestion through Apple Reminders and Calendar.
-- Next slice: add side-effect-free EventKit authorization inspection, explicit
-  opt-in permission requests, and the required packaged-app metadata.
+- Next slice: implement opt-in selection of Eva-synced reminder lists and
+  calendars, then normalize read-only EventKit records with provenance.
 - Personal/public data separation is accepted in
   `docs/adr/ADR-003-public-app-and-private-user-data.md`.
 - The existing unsigned macOS ZIP is a tester artifact, not a general release.
@@ -128,8 +128,9 @@ Progress:
 
 - The read-only connector descriptor and cross-platform EventKit availability
   adapter are complete.
-- Permission requests, selected-list setup, record reads, normalization, and
-  cursor persistence remain.
+- Side-effect-free permission inspection, explicit per-entity access requests,
+  and packaged-app privacy purpose strings are implemented on the review branch.
+- Selected-list setup, record reads, normalization, and cursor persistence remain.
 
 ### 7. QUEUED: Build The Unified Project Read Model
 

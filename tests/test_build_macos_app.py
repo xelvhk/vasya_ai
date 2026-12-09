@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import plistlib
 from pathlib import Path
 import sys
 import tempfile
@@ -13,10 +14,31 @@ from scripts.build_macos_app import (
     pyinstaller_environment,
     resolve_pyinstaller,
     run_build,
+    add_eventkit_purpose_strings,
 )
 
 
 class BuildMacOSAppTests(unittest.TestCase):
+    def test_build_metadata_contains_eventkit_purpose_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Vasya AI.app"
+            plist_path = app / "Contents" / "Info.plist"
+            plist_path.parent.mkdir(parents=True)
+            with plist_path.open("wb") as file:
+                plistlib.dump({"CFBundleName": "Vasya AI"}, file)
+
+            with patch("scripts.build_macos_app.subprocess.run") as run:
+                add_eventkit_purpose_strings(app)
+
+            with plist_path.open("rb") as file:
+                plist = plistlib.load(file)
+            self.assertEqual(plist["CFBundleName"], "Vasya AI")
+            for key in ("NSCalendarsFullAccessUsageDescription", "NSRemindersFullAccessUsageDescription", "NSCalendarsUsageDescription", "NSRemindersUsageDescription"):
+                self.assertIn("Eva", plist[key])
+            if sys.platform == "darwin":
+                self.assertEqual(run.call_count, 2)
+                self.assertIn("--verify", run.call_args.args[0])
+
     def test_pyinstaller_command_uses_windowed_onedir_app_with_assets(self) -> None:
         config = MacOSAppBuildConfig(root_dir=Path("/repo"), app_name="Vasya AI")
 
@@ -59,7 +81,7 @@ class BuildMacOSAppTests(unittest.TestCase):
 
         with patch("scripts.build_macos_app.importlib.util.find_spec", return_value=object()), patch(
             "scripts.build_macos_app.resolve_pyinstaller", return_value="/old/.venv/bin/pyinstaller"
-        ), patch("scripts.build_macos_app.subprocess.run") as run:
+        ), patch("scripts.build_macos_app.subprocess.run") as run, patch("scripts.build_macos_app.add_eventkit_purpose_strings"):
             result = run_build(config, allow_non_macos=True)
 
         self.assertEqual(result, 0)

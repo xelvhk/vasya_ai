@@ -231,6 +231,15 @@ Release track:
 - `v0.8.5`: connector expansion and model profiles.
 - `v0.9.0`: first Creative Studio dashboard.
 
+Digest note, 2026-08-11: model profiles should explicitly include an open-weight local lane.
+Use `gpt-oss-20b` as the first candidate for private Memory Center search summaries,
+daily/project digests, and low-risk local chat if latency is acceptable. Keep `gpt-oss-120b`
+out of the desktop default path; it belongs behind a remote/private server profile. As of
+2026-08-12, Muse Glimmer 30B can be added as an experimental local profile because upstream
+Meta Models weights and GGUF artifacts are available. Keep it disabled by default until the
+target Mac/server passes pinned-revision checks for runtime compatibility, peak memory,
+latency, structured tool calls, and safe behavior on representative Project OS tasks.
+
 Detailed Project OS plan:
 - [docs/PROJECT_OS_PLAN.md](docs/PROJECT_OS_PLAN.md)
 

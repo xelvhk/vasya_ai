@@ -8,6 +8,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+if __package__:
+    from .build_macos_app import EVENTKIT_PURPOSE_STRINGS
+else:
+    from build_macos_app import EVENTKIT_PURPOSE_STRINGS
+
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_APP_NAME = "Vasya AI"
@@ -149,6 +154,7 @@ def _plist_checks(config: MacOSAppSmokeConfig) -> list[SmokeCheck]:
         _plist_value_check(plist, "CFBundlePackageType", "APPL"),
         _plist_value_check(plist, "CFBundleExecutable", config.app_name),
         _plist_value_check(plist, "CFBundleDisplayName", config.app_name),
+        *(_plist_value_check(plist, key, value) for key, value in EVENTKIT_PURPOSE_STRINGS.items()),
     ]
 
 

@@ -1,0 +1,72 @@
+name: Stage 0.7.0 beta installers
+on:
+  push:
+    branches: [beta-assets-0.7.0]
+    paths: [.github/workflows/stage-beta.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 0adf33184e8a673348159e0e3d5db63311a710f0
+  DMG: Vasya-AI-macOS-arm64-unsigned.dmg
+  EXE: Vasya-Setup-x64.exe
+  TAG: v0.7.0-beta.1
+  GH_REPO: xelvhk/vasya_ai
+concurrency: stage-0-7-beta
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: |
+          test "$(uname -m)" = arm64
+          python -m pip install -r requirements.txt -r requirements-build.txt pytest
+          python -m pytest -q tests/test_desktop_release.py
+      - run: |
+          python scripts/build_macos_app.py
+          export VASYA_APP_DATA_DIR="$RUNNER_TEMP/empty-profile"
+          export VOICE_RUNTIME_PREWARM_ENABLED=false MORNING_SHOW_PREWARM_ENABLED=false
+          python scripts/smoke_macos_app.py --launch --offscreen --timeout 30
+          test -s "$VASYA_APP_DATA_DIR/data/avatar_widget.json"
+          bash scripts/release_macos.sh --tester
+          image="build/packaging/release/$DMG"
+          mkdir "$RUNNER_TEMP/verify"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/verify" "$image"
+          codesign --verify --deep --strict "$RUNNER_TEMP/verify/Vasya AI.app"
+          test -L "$RUNNER_TEMP/verify/Applications"
+          hdiutil detach "$RUNNER_TEMP/verify"
+          shasum -a 256 "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-beta
+          path: build/packaging/release/*.dmg
+          if-no-files-found: error
+  stage:
+    runs-on: ubuntu-latest
+    needs: mac
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-beta
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-2022
+          run-id: 50742666163
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "0ffca66f34dc045206371fadc5732965cc5915dab2dbc0a07754e4ecd465e2f1  $EXE" | sha256sum -c -
+          gh api "repos/$GH_REPO/releases/490797480" | jq -e --arg tag "$TAG" --arg commit "$SOURCE" '.draft and .prerelease and .tag_name == $tag and .target_commitish == $commit' >/dev/null
+          sha256sum "$DMG" "$EXE" | tee SHA256SUMS
+          gh release upload "$TAG" "$DMG" "$EXE" SHA256SUMS --clobber

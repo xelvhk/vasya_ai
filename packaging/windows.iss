@@ -27,7 +27,7 @@ Source: "..\build\packaging\dist\Vasya AI\*"; DestDir: "{app}"; Flags: ignorever
 Name: "{autoprograms}\Vasya AI"; Filename: "{app}\Vasya AI.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Vasya AI"; ValueType: none; Flags: dontcreatekey uninstalldeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Vasya AI"; ValueType: none; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\Vasya AI.exe"; Description: "{cm:LaunchProgram,Vasya AI}"; Flags: nowait postinstall skipifsilent

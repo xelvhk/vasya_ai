@@ -23,9 +23,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - run: |
           test "$(uname -m)" = arm64
+          python -m venv "$RUNNER_TEMP/mac-build"
+          source "$RUNNER_TEMP/mac-build/bin/activate"
+          echo "$RUNNER_TEMP/mac-build/bin" >> "$GITHUB_PATH"
           python -m pip install -r requirements.txt -r requirements-build.txt pytest
           python -m pytest -q tests/test_desktop_release.py
       - run: |

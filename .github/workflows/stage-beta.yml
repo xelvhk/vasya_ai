@@ -32,7 +32,14 @@ jobs:
           python scripts/build_macos_app.py
           export VASYA_APP_DATA_DIR="$RUNNER_TEMP/empty-profile"
           export VOICE_RUNTIME_PREWARM_ENABLED=false MORNING_SHOW_PREWARM_ENABLED=false
-          python scripts/smoke_macos_app.py --launch --offscreen --timeout 30
+          export QT_QPA_PLATFORM=offscreen
+          "build/packaging/dist/Vasya AI.app/Contents/MacOS/Vasya AI" &
+          pid=$!
+          for attempt in {1..30}; do
+            kill -0 "$pid" || exit 1
+            sleep 1
+          done
+          kill "$pid"
           test -s "$VASYA_APP_DATA_DIR/data/avatar_widget.json"
           bash scripts/release_macos.sh --tester
           image="build/packaging/release/$DMG"

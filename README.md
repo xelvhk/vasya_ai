@@ -12,6 +12,8 @@ user's machine; external services are optional.
 
 **Language:** English | [Русский](README.ru.md)
 
+[Desktop builds and installation guide](docs/DESKTOP_RELEASE.md) · Experimental Windows x64 packaging is pending native verification.
+
 ## Product preview
 
 ### Vasya Project OS

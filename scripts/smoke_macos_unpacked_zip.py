@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass
 from pathlib import Path
 import platform
@@ -93,7 +94,7 @@ def run_smoke(
             if all(check.state == "OK" for check in checks):
                 checks.append(run_unpacked_doctor(extract_path, timeout_seconds=config.doctor_timeout_seconds))
             if all(check.state == "OK" for check in checks):
-                checks.append(validate_first_run_env(extract_path))
+                checks.append(validate_first_run_env(extract_path / "profile" / "config"))
             if open_launch and all(check.state == "OK" for check in checks):
                 checks.append(launch_unpacked_app_with_open(extract_path, timeout_seconds=open_timeout_seconds))
 
@@ -134,6 +135,7 @@ def run_unpacked_doctor(extract_path: Path, *, timeout_seconds: float) -> Unpack
         result = subprocess.run(
             [str(executable), "--quiet"],
             cwd=str(extract_path),
+            env={**os.environ, "VASYA_APP_DATA_DIR": str(extract_path / "profile")},
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
@@ -194,6 +196,7 @@ def _request_app_quit() -> None:
     try:
         subprocess.run(
             ["/usr/bin/osascript", "-e", 'tell application "Vasya AI" to quit'],
+            env={**os.environ, "VASYA_APP_DATA_DIR": str(extract_path / "profile")},
             capture_output=True,
             text=True,
             timeout=5,

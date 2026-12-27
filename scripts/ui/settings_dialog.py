@@ -87,6 +87,8 @@ if get_platform_name() == "macos":
         from scripts.autostart_macos import install_autostart, uninstall_autostart
     except ImportError:
         from autostart_macos import install_autostart, uninstall_autostart
+elif get_platform_name() == "windows":
+    from scripts.autostart_windows import install_autostart, uninstall_autostart
 else:
     def install_autostart() -> None:
         raise RuntimeError("Autostart is currently available only on macOS.")
@@ -583,7 +585,7 @@ class SettingsDialog(QDialog):
         )
         behavior_form.addRow(self._start_hidden_checkbox)
 
-        if get_platform_name() == "macos":
+        if get_platform_name() in ("macos", "windows"):
             self._autostart_checkbox = QCheckBox(
                 SETTINGS_DIALOG_CHECKBOX_LABELS.launch_at_login,
                 self,

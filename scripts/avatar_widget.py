@@ -39,7 +39,7 @@ from config.settings import (
     VOICE_AUTO_INTERRUPT_HITS_NOISY,
     VOICE_RUNTIME_PREWARM_ON_WIDGET_START,
 )
-from utils.hotkeys import normalize_hotkey_combination
+from utils.hotkeys import display_hotkey, normalize_hotkey_combination
 from utils.logger import log, log_voice_event
 from utils.platform_runtime import get_platform_name
 from services.user_profile_service import clear_user_profile
@@ -318,6 +318,8 @@ def main() -> None:
 
     if get_platform_name() == "macos":
         from scripts.autostart_macos import install_autostart, is_autostart_enabled, uninstall_autostart
+    elif get_platform_name() == "windows":
+        from scripts.autostart_windows import install_autostart, is_autostart_enabled, uninstall_autostart
     else:
         def is_autostart_enabled() -> bool:
             return False
@@ -504,11 +506,13 @@ def main() -> None:
             self.accept()
 
     class OnboardingDialog(QDialog):
+        mic_finished = Signal(bool, str)
+
         def __init__(self, widget: "AvatarWidget") -> None:
             super().__init__(widget)
             self.setWindowTitle("Приветствие")
             self.setModal(True)
-            self.setMinimumWidth(420)
+            self.setMinimumWidth(570)
             self._widget = widget
             self._mic_testing = False
             self._check_state = {
@@ -516,11 +520,20 @@ def main() -> None:
                 "voice": False,
                 "mic": False,
             }
-            self.setStyleSheet(_dialog_brand_stylesheet())
+            self.setStyleSheet(_dialog_brand_stylesheet("""
+                QPushButton { min-width: 0; padding: 6px 9px; font-size: 12px; }
+                QPushButton:disabled { color: #97a6c9; }
+                QPushButton:focus, QLineEdit:focus, QComboBox:focus { border: 1px solid #22b8ff; }
+                QLineEdit, QComboBox {
+                    color: #e9f2ff; background: #10193a; padding: 6px;
+                    border: 1px solid #38559e; border-radius: 6px;
+                }
+                QComboBox QAbstractItemView { background: #10193a; color: #e9f2ff; }
+            """))
 
             layout = QVBoxLayout(self)
             layout.setContentsMargins(20, 20, 20, 18)
-            layout.setSpacing(12)
+            layout.setSpacing(8)
 
             title = QLabel("Добро пожаловать, я Вася", self)
             title.setStyleSheet(f"font-size: 18px; font-weight: 800; color: {BRAND_ACCENT};")
@@ -535,21 +548,32 @@ def main() -> None:
             )
             body = QLabel(
                 "Я рядом и готов помочь.\n"
-                f"Горячая клавиша: {hotkey_hint}\n"
-                f"Текстовая клавиша: {text_hotkey_hint}\n"
+                f"Голос: {display_hotkey(hotkey_hint)}\n"
+                f"Текст: {display_hotkey(text_hotkey_hint)}\n"
                 f"{click_hint}",
                 self,
             )
             body.setWordWrap(True)
             body.setStyleSheet(f"color: {BRAND_MUTED};")
             layout.addWidget(body)
+            from scripts.ui.desktop_setup import DesktopSetup
+            self._name = QLineEdit(self)
+            self._name.setPlaceholderText("Как тебя называть? Имя можно пропустить")
+            self._name.setMaxLength(24)
+            layout.addWidget(self._name)
+            layout.addWidget(DesktopSetup(self))
+            self.mic_finished.connect(self._finish_mic)
 
-            self._mic_status = QLabel("Можно сразу проверить микрофон.", self)
+            self._mic_status = QLabel(
+                "Разреши доступ к микрофону в настройках конфиденциальности. "
+                + ("Для горячих клавиш включи «Универсальный доступ»." if sys.platform == "darwin" else ""),
+                self,
+            )
             self._mic_status.setWordWrap(True)
             self._mic_status.setStyleSheet(f"color: {BRAND_MUTED}; font-size: 12px;")
             layout.addWidget(self._mic_status)
 
-            checklist_title = QLabel("Быстрый чеклист", self)
+            checklist_title = QLabel("Проверь звук и настройки", self)
             checklist_title.setStyleSheet(f"font-size: 12px; color: {BRAND_MUTED}; font-weight: 600;")
             layout.addWidget(checklist_title)
 
@@ -592,6 +616,7 @@ def main() -> None:
             mic_button = QPushButton("Тест микрофона", self)
             mic_button.clicked.connect(self._run_mic_test)
             close_button = QPushButton("Готово", self)
+            close_button.setDefault(True)
             close_button.clicked.connect(self.accept)
 
             button_row.addWidget(settings_button)
@@ -618,14 +643,28 @@ def main() -> None:
             def worker():
                 ok, message = _run_mic_health_check(2.0)
 
-                def finish():
-                    self._mic_status.setText(message)
-                    self._mic_testing = False
-                    self._mark_check("mic", ok)
-
-                QTimer.singleShot(0, finish)
+                try:
+                    self.mic_finished.emit(ok, message)
+                except RuntimeError:
+                    pass  # Dialog already closed.
 
             threading.Thread(target=worker, daemon=True).start()
+
+        def _finish_mic(self, ok, message):
+            self._mic_status.setText(message)
+            self._mic_testing = False
+            self._mark_check("mic", ok)
+
+        def accept(self):
+            import re
+            from assistant.user_profile import user_profile_memory
+            name = self._name.text().strip()
+            if name:
+                if not re.fullmatch(r"[а-яёa-z-]{2,24}", name, re.I):
+                    self._mic_status.setText("Введи имя буквами, от 2 до 24 символов.")
+                    return
+                user_profile_memory.observe_user_text(f"Меня зовут {name}")
+            super().accept()
 
         def _mark_check(self, key: str, ok: bool) -> None:
             self._check_state[key] = ok
@@ -901,9 +940,10 @@ def main() -> None:
             self._update_bubble()
             self._start_hotkey_listener()
             self._setup_tray()
+            returning_user = self._first_run_done
             self._maybe_run_onboarding()
             self._preload_avatar_packs()
-            if VOICE_RUNTIME_PREWARM_ON_WIDGET_START:
+            if returning_user and VOICE_RUNTIME_PREWARM_ON_WIDGET_START:
                 start_runtime_prewarm_async()
             start_memory_background_scheduler()
 
@@ -1217,6 +1257,7 @@ def main() -> None:
 
                 settings_menu = menu.addMenu("Настройки")
                 settings_action = settings_menu.addAction("Открыть настройки...")
+                setup_action = settings_menu.addAction("Первый запуск и обновления…")
                 roam_action = settings_menu.addAction("Прогулка по экрану")
                 roam_action.setCheckable(True)
                 roam_action.setChecked(self._ambient_roam_enabled)
@@ -1249,6 +1290,7 @@ def main() -> None:
                     memory_search_action: self._search_memory_center,
                     memory_sync_action: self._sync_memory_center_now,
                     settings_action: self._open_settings_dialog,
+                    setup_action: self._open_onboarding_dialog,
                     roam_action: self._toggle_ambient_roam,
                     walk_now_action: lambda: QTimer.singleShot(0, self._start_ambient_walk_now),
                     clear_memory_action: self._clear_personal_memory,

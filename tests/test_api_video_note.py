@@ -5,7 +5,15 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+import pytest
+
+from apps.api import rate_limit
 from apps.api.main import app
+
+
+@pytest.fixture(autouse=True)
+def isolate_request_quotas(monkeypatch):
+    monkeypatch.setattr(rate_limit, "_HTTP_BUCKETS", {})
 
 
 def test_save_video_note_from_preview_returns_obsidian_link() -> None:

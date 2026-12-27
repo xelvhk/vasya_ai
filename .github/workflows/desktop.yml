@@ -23,8 +23,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
-      - run: python -m pip install -r requirements.txt -r requirements-build.txt pytest
+          python-version: ${{ runner.os == 'macOS' && '3.14' || '3.11' }}
+      - name: Isolate macOS packaging from runner packages
+        if: runner.os == 'macOS'
+        run: |
+          python -m venv "$RUNNER_TEMP/mac-build"
+          echo "$RUNNER_TEMP/mac-build/bin" >> "$GITHUB_PATH"
+      - run: python -m pip install -r requirements.txt -r requirements-build.txt 'pytest>=8,<10'
       - run: python -m pytest -q tests/test_desktop_release.py
       - if: runner.os == 'macOS'
         env:

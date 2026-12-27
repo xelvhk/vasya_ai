@@ -31,7 +31,8 @@ item `IN PROGRESS`. Update it in the same commit that completes a slice.
 - Last completed connector slice: read-only connector contract, capability
   policy, provenance, cursor, lightweight readiness registry, and the Eva
   EventKit descriptor/platform availability adapter.
-- Current implementation item: desktop tester packages, first run and Windows validation.
+- Desktop beta `v0.7.0-beta.1` shipped for Apple Silicon and Windows x64.
+- API limits, dependency checks and benchmarks are post-beta changes in source.
 - Next slice: verify signed packages and upgrades on clean machines before general availability.
 - Personal/public data separation is accepted in
   `docs/adr/ADR-003-public-app-and-private-user-data.md`.

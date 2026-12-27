@@ -6,13 +6,13 @@ Vasya combines a PySide desktop companion with **Vasya Project OS**, a browser-b
 dashboard for local projects, tasks, status, and context. Core data stays on the
 user's machine; external services are optional.
 
-**Current tagged release:** `v0.6.0`
+**Stable release** — `v0.6.0`
 
-**Current development track:** `v0.7.0` macOS tester artifact
+**[Open beta 0.7.0 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.1)**
 
 **Language:** English | [Русский](README.ru.md)
 
-[Desktop builds and installation guide](docs/DESKTOP_RELEASE.md) · Experimental Windows x64 packaging is pending native verification.
+[Desktop builds and installation guide](docs/DESKTOP_RELEASE.md)
 
 ## Product preview
 
@@ -48,13 +48,12 @@ He takes short walks along the bottom edge of the desktop.
 
 These capabilities are planned or still being completed:
 
-- There is no signed or notarized DMG yet. The current macOS build is an unsigned
-  tester ZIP.
+- There is no signed or notarized DMG yet. The beta includes a test DMG for Apple Silicon.
 - Eva ingestion through Apple Reminders and Calendar does not read records yet.
-  Permission handling, selection, normalization, and sync remain in progress.
+  Permission requests are implemented. Selection, normalization, and sync remain in progress.
 - Voice-triggered task creation in external systems, commits, and pushes are not
   enabled. Mutating agent actions will require an approval queue.
-- Windows and Linux installers are not available.
+- The Windows x64 installer passed automated checks on Windows Server 2022. There is no Linux installer.
 
 See the [ordered execution plan](docs/EXECUTION_PLAN.md) for the exact current
 slice and acceptance criteria.
@@ -94,7 +93,7 @@ Start the local API:
 
 ```bash
 source .venv/bin/activate
-python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787 --reload
+python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787 --no-proxy-headers --reload
 ```
 
 Open [http://127.0.0.1:8787/control-center](http://127.0.0.1:8787/control-center).

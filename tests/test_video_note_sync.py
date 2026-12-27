@@ -2,12 +2,13 @@ import hashlib
 
 from fastapi.testclient import TestClient
 
-from apps.api import deps
+from apps.api import deps, rate_limit
 from apps.api.main import app
 from scripts import sync_video_notes
 
 
 def test_mac_pulls_and_confirms_video_note(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(rate_limit, "_HTTP_BUCKETS", {})
     monkeypatch.setenv("VASYA_VIDEO_NOTE_QUEUE_MODE", "true")
     monkeypatch.setenv("VASYA_VIDEO_NOTE_QUEUE_FILE", str(tmp_path / "pending.db"))
     vault = tmp_path / "Mac Vault"

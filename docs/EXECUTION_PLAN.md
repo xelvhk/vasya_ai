@@ -31,9 +31,8 @@ item `IN PROGRESS`. Update it in the same commit that completes a slice.
 - Last completed connector slice: read-only connector contract, capability
   policy, provenance, cursor, lightweight readiness registry, and the Eva
   EventKit descriptor/platform availability adapter.
-- Current implementation item: Eva ingestion through Apple Reminders and Calendar.
-- Next slice: implement opt-in selection of Eva-synced reminder lists and
-  calendars, then normalize read-only EventKit records with provenance.
+- Current implementation item: desktop tester packages, first run and Windows validation.
+- Next slice: verify signed packages and upgrades on clean machines before general availability.
 - Personal/public data separation is accepted in
   `docs/adr/ADR-003-public-app-and-private-user-data.md`.
 - The existing unsigned macOS ZIP is a tester artifact, not a general release.
@@ -111,7 +110,7 @@ Acceptance:
 
 Reference: `docs/adr/ADR-005-project-connector-contract.md`.
 
-### 6. IN PROGRESS: Add Eva Via Apple Reminders And Calendar
+### 6. QUEUED: Add Eva Via Apple Reminders And Calendar
 
 Scope: implement a macOS read-only EventKit connector for selected Eva-synced
 lists and calendars.
@@ -143,9 +142,9 @@ Acceptance:
 - Duplicate records are not created by repeated connector sync.
 - Control Center shows next tasks, blockers, recent context, and source health.
 
-### 8. QUEUED: Complete The Public macOS Release Foundation
+### 8. IN PROGRESS: Complete The Desktop Release Foundation
 
-Scope: make the existing macOS artifact safe for users outside the repository.
+Priority override: complete this slice before items 6 and 7. See [desktop acceptance](DESKTOP_RELEASE.md).
 
 Acceptance:
 

@@ -14,6 +14,7 @@ Run from the repository root on macOS:
 .venv/bin/python scripts/build_macos_doctor.py
 .venv/bin/python scripts/package_macos_app.py
 .venv/bin/python scripts/smoke_macos_zip.py
+.venv/bin/python scripts/check_desktop_payload.py build/packaging/release/Vasya-AI-macos-unsigned.zip
 .venv/bin/python scripts/smoke_macos_unpacked_zip.py
 ```
 
@@ -32,10 +33,11 @@ Before running `doctor --strict`, make sure `.env` has a non-empty
 `VASYA_API_AUTH_TOKEN` when `VASYA_API_REQUIRE_AUTH=true`.
 
 ```bash
-.venv/bin/python -m unittest discover tests
+.venv/bin/python -m pytest -q
 .venv/bin/python -m compileall agents apps assistant config core interfaces repositories scripts services tests utils voice main.py
 .venv/bin/python scripts/doctor.py --strict --quiet
 .venv/bin/python scripts/smoke_macos_zip.py
+.venv/bin/python scripts/check_desktop_payload.py build/packaging/release/Vasya-AI-macos-unsigned.zip
 .venv/bin/python scripts/smoke_macos_unpacked_zip.py
 git diff --check
 ```
@@ -45,9 +47,9 @@ GitHub Actions CI must be green on the release commit before tagging.
 ## Manual Smoke
 
 - Unzip `Vasya-AI-macos-unsigned.zip` into a clean directory.
-- Optionally put release `.env` in the unpacked directory, next to
-  `Vasya AI.app` and `Vasya AI Doctor`; if it is missing, first run creates one
-  with a generated `VASYA_API_AUTH_TOKEN`.
+- Use a new macOS account. The application creates its own configuration
+  under `~/Library/Application Support/Vasya AI/config/` with a generated API token.
+  Never distribute a tester profile, .env, credentials or personal voice samples.
 - Launch `Vasya AI.app`.
 - Run `.venv/bin/python scripts/smoke_macos_unpacked_zip.py --open-launch`.
 - Run `Vasya AI Doctor/Vasya AI Doctor --quiet`.
@@ -65,7 +67,7 @@ GitHub Actions CI must be green on the release commit before tagging.
 ## Known Limitations
 
 - The first artifact is unsigned and not notarized.
-- DMG packaging is still a follow-up; ZIP is the first downloadable shape.
+- Local tester DMG: `bash scripts/release_macos.sh --tester`. Only the ZIP includes Doctor.
 - The doctor companion is a separate top-level folder inside the ZIP, not yet an
   in-app diagnostics flow.
-- Windows and Linux installers are out of scope for `v0.7.0`.
+- Windows packaging is experimental pending native validation. See [desktop release](DESKTOP_RELEASE.md).

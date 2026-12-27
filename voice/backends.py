@@ -161,6 +161,44 @@ class MacOSTTSBackend(BaseTTSBackend):
         return process is not None and process.poll() is None
 
 
+class WindowsTTSBackend(BaseTTSBackend):
+    name = "windows"
+    # Use a fixed script. Assistant text travels only over UTF-8 stdin.
+    _script = (
+        "$ErrorActionPreference='Stop';"
+        "[Console]::InputEncoding=[Text.Encoding]::UTF8;"
+        "Add-Type -AssemblyName System.Speech;"
+        "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
+        "$s.Speak([Console]::In.ReadToEnd());$s.Dispose()"
+    )
+
+    def __init__(self):
+        self._process = None
+
+    def speak(self, text, voice=None, rate=None):
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        with subprocess.Popen([str(shell), "-NoProfile", "-NonInteractive", "-Command", self._script],
+                              stdin=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as process:
+            self._process = process
+            try:
+                process.communicate(text.encode("utf-8"))
+                if process.returncode and self._process is process:
+                    raise RuntimeError("System speech failed")
+            finally:
+                if self._process is process:
+                    self._process = None
+
+    def stop(self):
+        process = self._process
+        self._process = None
+        if process and process.poll() is None:
+            process.terminate()
+
+    def is_speaking(self):
+        process = self._process
+        return process is not None and process.poll() is None
+
+
 class PrintTTSBackend(BaseTTSBackend):
     name = "print"
 
@@ -729,6 +767,7 @@ class SoundDeviceVoiceInputBackend(BaseVoiceInputBackend):
         else:
             recording = np.zeros((0, 1), dtype="int16")
 
+        Path(filename).parent.mkdir(parents=True, exist_ok=True)
         write(filename, samplerate, recording)
 
         float_audio = recording.astype("float32") if recording.size else np.zeros((0, 1), dtype="float32")
@@ -800,6 +839,9 @@ def get_tts_backend() -> BaseTTSBackend:
             return _TTS_BACKEND
         if active_profile.backend == "xtts" and is_xtts_command_available():
             _TTS_BACKEND = XTTSBackend()
+            return _TTS_BACKEND
+        if platform_name == "windows":
+            _TTS_BACKEND = WindowsTTSBackend()
             return _TTS_BACKEND
         if platform_name == "macos":
             _TTS_BACKEND = MacOSTTSBackend()
@@ -943,7 +985,7 @@ def _resolve_piper_command() -> list[str] | None:
         module_available = importlib.util.find_spec("piper.__main__") is not None
     except ModuleNotFoundError:
         module_available = False
-    if module_available:
+    if module_available and not getattr(sys, "frozen", False):
         return [sys.executable, "-m", "piper"]
     return None
 

@@ -14,6 +14,10 @@ import sys
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_APP_NAME = "Vasya AI"
 EVENTKIT_PURPOSE_STRINGS = {
+    "NSMicrophoneUsageDescription": "Вася использует микрофон для голосовых команд и диктовки.",
+    "CFBundleIdentifier": "com.vasya.ai",
+    "CFBundleShortVersionString": "0.7.0",
+    "CFBundleVersion": "0.7.0",
     "NSCalendarsFullAccessUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",
     "NSRemindersFullAccessUsageDescription": "Vasya AI reads reminder lists selected for Eva project sync. It does not change reminders.",
     "NSCalendarsUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",
@@ -122,10 +126,11 @@ def add_eventkit_purpose_strings(app_path: Path) -> None:
     plist.update(EVENTKIT_PURPOSE_STRINGS)
     with plist_path.open("wb") as file:
         plistlib.dump(plist, file)
-    # PyInstaller signs the bundle before this metadata is added. Restore its
-    # prototype ad-hoc signature so macOS can still launch it.
+    # Refresh the outer signature after adding usage descriptions.
     if sys.platform == "darwin":
-        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(app_path)], check=True)
+        identity = os.getenv("VASYA_DEVELOPER_ID") or "-"
+        options = ["--options", "runtime", "--timestamp"] if identity != "-" else []
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", identity, *options, str(app_path)], check=True)
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app_path)], check=True)
 
 
@@ -142,6 +147,8 @@ def pyinstaller_command(config: MacOSAppBuildConfig, *, pyinstaller: str) -> lis
         "--noconfirm",
         "--clean",
         "--windowed",
+        "--collect-data", "faster_whisper",
+        "--collect-data", "dateparser",
         "--onedir",
         "--name",
         config.app_name,
@@ -156,6 +163,8 @@ def pyinstaller_command(config: MacOSAppBuildConfig, *, pyinstaller: str) -> lis
         "--add-data",
         f"{config.root_dir / 'scripts' / 'run_silero_tts.py'}{os.pathsep}scripts",
     ]
+    if identity := os.getenv("VASYA_DEVELOPER_ID"):
+        command.extend(("--codesign-identity", identity))
     if importlib.util.find_spec("EventKit") is not None:
         command.extend(("--hidden-import", "EventKit"))
     command.append(str(config.entrypoint))

@@ -12,6 +12,8 @@ Vasya объединяет desktop-компаньона на PySide и **Vasya P
 
 **Язык:** [English](README.md) | Русский
 
+[Установка, обновление и проверка сборок](docs/DESKTOP_RELEASE.md) · Сборка для Windows x64 пока не проверена на Windows.
+
 ## Как выглядит продукт
 
 ### Vasya Project OS

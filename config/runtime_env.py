@@ -56,7 +56,6 @@ def build_env_from_template(
 
 def default_env_content(*, token_factory: Callable[[], str] = lambda: secrets.token_urlsafe(32)) -> str:
     return (
-        "APP_VERSION=0.6.0\n"
         "OLLAMA_MODEL=llama3\n"
         "GOOGLE_CALENDAR_ENABLED=false\n"
         f"VASYA_API_AUTH_TOKEN={token_factory()}\n"

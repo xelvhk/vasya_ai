@@ -50,7 +50,7 @@ def _runtime_path(
     return str(base / path)
 
 
-APP_VERSION = "0.7.0" if getattr(sys, "frozen", False) else os.getenv("APP_VERSION", "0.7.0")
+APP_VERSION = "0.7.0-beta.2" if getattr(sys, "frozen", False) else os.getenv("APP_VERSION", "0.7.0-beta.2")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
 DESKTOP_MODEL = load_choice(APP_PATHS.config_dir) if not APP_PATHS.source_compat else None
 OLLAMA_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_MODEL", "llama3")

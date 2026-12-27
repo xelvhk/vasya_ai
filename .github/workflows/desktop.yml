@@ -5,7 +5,7 @@ on:
     paths: ['scripts/**', 'voice/**', 'services/desktop_setup.py', 'config/**', 'packaging/**', 'requirements*.txt', '.github/workflows/desktop.yml']
   push:
     branches: ['desktop-release']
-    tags: ['v0.7.0']
+    tags: ['v0.7.0', 'v0.7.0-beta.*']
 permissions:
   contents: read
 
@@ -41,6 +41,15 @@ jobs:
           python scripts/build_macos_app.py
           python scripts/smoke_macos_app.py --launch --offscreen --timeout 20
           test -f "$VASYA_APP_DATA_DIR/data/avatar_widget.json"
+          bash scripts/release_macos.sh --tester
+          image="build/packaging/release/Vasya-AI-macOS-arm64-unsigned.dmg"
+          mount="$RUNNER_TEMP/verify"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$image"
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict "$mount/Vasya AI.app"
+          test "$(readlink "$mount/Applications")" = /Applications
+          shasum -a 256 "$image"
           python scripts/build_macos_doctor.py
           python scripts/package_macos_app.py
           python scripts/check_desktop_payload.py build/packaging/release/Vasya-AI-macos-unsigned.zip
@@ -55,11 +64,13 @@ jobs:
           }
           ./scripts/build_windows.ps1
           ./scripts/smoke_windows.ps1
+          (Get-FileHash -Algorithm SHA256 'build/packaging/release/Vasya-Setup-x64.exe').Hash
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
           if-no-files-found: error
           path: |
+            build/packaging/release/*.dmg
             build/packaging/release/*.zip
             build/packaging/release/*.exe
 
@@ -77,5 +88,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum *.zip *.exe > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Vasya AI $GITHUB_REF_NAME" --notes "Unsigned tester builds. External Ollama and model required for local chat." *.zip *.exe SHA256SUMS
+          mac=Vasya-AI-macos-unsigned.zip
+          if [[ "$GITHUB_REF_NAME" == v*-beta.* ]]; then
+            mac=Vasya-AI-macOS-arm64-unsigned.dmg
+          fi
+          sha256sum "$mac" Vasya-Setup-x64.exe | tee SHA256SUMS
+          sha256sum SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Vasya AI $GITHUB_REF_NAME" --notes "Unsigned tester builds. External Ollama and model required for local chat." "$mac" Vasya-Setup-x64.exe SHA256SUMS

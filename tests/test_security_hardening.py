@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import tempfile
 import unittest
 from pathlib import Path
@@ -81,10 +82,11 @@ class IntegrationSecretsTests(unittest.TestCase):
         self._tmp_dir.cleanup()
 
     def test_sensitive_tokens_not_stored_in_main_settings_file(self) -> None:
+        github_token = secrets.token_hex(16)
         integration_service.save_integration_settings(
             {
                 "github_default_repo": "owner/repo",
-                "github_api_token": "ghp_123456789",
+                "github_api_token": github_token,
                 "notion_api_token": "secret_notion_token",
             }
         )
@@ -93,7 +95,7 @@ class IntegrationSecretsTests(unittest.TestCase):
         self.assertNotIn("github_api_token", payload)
         self.assertNotIn("notion_api_token", payload)
 
-        self.assertEqual(integration_service.get_integration_setting("github_api_token"), "ghp_123456789")
+        self.assertEqual(integration_service.get_integration_setting("github_api_token"), github_token)
         self.assertEqual(integration_service.get_integration_setting("notion_api_token"), "secret_notion_token")
 
 

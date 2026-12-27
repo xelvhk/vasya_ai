@@ -8,7 +8,7 @@ user's machine; external services are optional.
 
 **Stable release** — `v0.6.0`
 
-**[Open beta 0.7.0 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.1)**
+**[Vasya AI 0.7.0 Beta 2 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.2)**
 
 **Language:** English | [Русский](README.ru.md)
 

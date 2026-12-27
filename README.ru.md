@@ -8,7 +8,7 @@ Vasya объединяет desktop-компаньона на PySide и **Vasya P
 
 **Стабильная версия** — `v0.6.0`
 
-**[Открытая бета 0.7.0 для Mac и Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.1)**
+**[Vasya AI 0.7.0 Beta 2 для Mac и Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.2)**
 
 **Язык:** [English](README.md) | Русский
 

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -21,7 +24,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y portaudio19-dev libasound2-dev ffmpeg
+          sudo apt-get install -y portaudio19-dev libasound2-dev libegl1 ffmpeg pulseaudio pulseaudio-utils
 
       - name: Install dependencies
         run: |
@@ -32,6 +35,12 @@ jobs:
       - name: Syntax check
         run: python -m compileall agents apps assistant config core interfaces repositories scripts services tests utils voice main.py
 
+      - name: Start audio server
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl info
+          python -c 'import sounddevice'
+
       - name: Full Python tests
         run: python -m pytest -q
 
@@ -40,3 +49,34 @@ jobs:
         env:
           VASYA_API_AUTH_TOKEN: ci-test-token
           GOOGLE_CALENDAR_ENABLED: "false"
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pypa/gh-action-pip-audit@v1.1.0
+        with:
+          inputs: requirements.txt requirements-build.txt
+          no-deps: true
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Gitleaks binary
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan tracked files and all incoming branches
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          snapshot=$(mktemp -d)
+          git archive HEAD | tar -xf - -C "$snapshot"
+          "$RUNNER_TEMP/gitleaks" dir --redact "$snapshot"
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts="$BASE_SHA..HEAD" .

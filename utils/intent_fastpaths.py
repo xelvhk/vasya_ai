@@ -173,90 +173,9 @@ def detect_fast_intent(user_text: str) -> IntentResult | None:
                     data["datetime"] = dt_text
                 return IntentResult(intent="create_task", data=data)
 
-    create_note_prefixes = (
-        "запомни ",
-        "добавь заметку ",
-        "запиши заметку ",
-        "сохрани заметку ",
-    )
-    for prefix in create_note_prefixes:
-        if normalized.startswith(prefix):
-            content = normalized[len(prefix):].strip(" .,:;!-")
-            if prefix == "запомни ":
-                personal_markers = (
-                    "мне нравится",
-                    "я люблю",
-                    "мне не нравится",
-                    "я не люблю",
-                    "терпеть не могу",
-                    "меня зовут",
-                    "будь ",
-                    "давай ",
-                )
-                if any(marker in content for marker in personal_markers):
-                    break
-            if content:
-                return IntentResult(intent="create_note", data={"content": content})
-
-    remember_profile_prefixes = (
-        "запомни, что ",
-        "запомни что ",
-        "запомни обо мне ",
-        "запомни про меня ",
-    )
-    for prefix in remember_profile_prefixes:
-        if normalized.startswith(prefix):
-            memory_text = normalized[len(prefix):].strip(" .,:;!-")
-            if memory_text:
-                return IntentResult(intent="remember_user_profile", data={"memory": memory_text})
-
-    if normalized.startswith("запомни "):
-        memory_text = normalized[len("запомни "):].strip(" .,:;!-")
-        personal_markers = (
-            "мне нравится",
-            "я люблю",
-            "мне не нравится",
-            "я не люблю",
-            "терпеть не могу",
-            "меня зовут",
-            "будь ",
-            "давай ",
-        )
-        if memory_text and any(marker in memory_text for marker in personal_markers):
-            return IntentResult(intent="remember_user_profile", data={"memory": memory_text})
-
-    get_profile_variants = {
-        "что ты обо мне помнишь",
-        "что ты про меня помнишь",
-        "что ты помнишь обо мне",
-        "что ты помнишь про меня",
-        "что ты знаешь обо мне",
-        "мои предпочтения",
-        "какие у меня предпочтения",
-    }
-    if normalized in get_profile_variants:
-        return IntentResult(intent="get_user_profile", data={})
-
-    forget_prefixes = (
-        "забудь ",
-        "удали из памяти ",
-        "стереть из памяти ",
-    )
-    for prefix in forget_prefixes:
-        if normalized.startswith(prefix):
-            target = normalized[len(prefix):].strip(" .,:;!-")
-            if target:
-                return IntentResult(intent="forget_user_profile", data={"target": target})
-
-    if normalized in {
-        "очисти личную память",
-        "сбрось личную память",
-        "очистить личную память",
-        "сбросить личную память",
-        "забудь обо мне все",
-        "забудь про меня все",
-    }:
-        return IntentResult(intent="forget_user_profile", data={"target": "все"})
+    memory_intent = _detect_profile_and_note_intent(normalized)
+    if memory_intent is not None:
+        return memory_intent
 
     if normalized.strip(" ?.!") in {
         "что дальше по проектам",
@@ -636,6 +555,15 @@ def detect_fast_intent(user_text: str) -> IntentResult | None:
         if re.search(pattern, normalized):
             return IntentResult(intent="get_tasks", data={"datetime": "на этой неделе"})
 
+    priority_task_patterns = (
+        r"^какие(?:\s+у\s+меня|\s+сейчас|\s+мои)?\s+"
+        r"(?:первостепенные|приоритетные|важные|срочные)\s+задачи\b",
+        r"^что\s+из\s+(?:моих|наших|текущих)\s+задач\s+"
+        r"(?:сделать|выполнить)\s+в\s+первую\s+очередь\b",
+    )
+    if any(re.search(pattern, normalized) for pattern in priority_task_patterns):
+        return IntentResult(intent="get_tasks", data={"priority_query": True})
+
     list_tasks_patterns = (
         r"^(какие у меня задачи|какие задачи|есть ли у меня задачи|покажи задачи|список задач)\b",
     )
@@ -672,6 +600,12 @@ def detect_fast_intent(user_text: str) -> IntentResult | None:
             if dt_text:
                 return IntentResult(intent="delete_tasks", data={"all": True, "datetime": dt_text})
 
+    # Explanatory questions need an answer, not a second model call to classify them.
+    # Keep requests about the user's own data and requests containing actions on
+    # the intent router, where a tool or confirmation may be needed.
+    if is_conceptual_question(normalized):
+        return IntentResult(intent="chat", data={})
+
     if any(marker in normalized for marker in _COMMAND_MARKERS):
         return None
 
@@ -687,6 +621,102 @@ def detect_fast_intent(user_text: str) -> IntentResult | None:
         return IntentResult(intent="chat", data={})
 
     return None
+
+
+
+def _detect_profile_and_note_intent(normalized: str) -> IntentResult | None:
+    personal_markers = (
+        "мне нравится", "я люблю", "мне не нравится", "я не люблю",
+        "терпеть не могу", "меня зовут", "будь ", "давай ",
+    )
+    remember_profile_prefixes = (
+        "запомни, что ",
+        "запомни что ",
+        "запомни обо мне ",
+        "запомни про меня ",
+    )
+    for prefix in remember_profile_prefixes:
+        if normalized.startswith(prefix):
+            memory_text = normalized[len(prefix):].strip(" .,:;!-")
+            if memory_text:
+                return IntentResult(intent="remember_user_profile", data={"memory": memory_text})
+
+    create_note_prefixes = (
+        "запомни ",
+        "добавь заметку ",
+        "запиши заметку ",
+        "сохрани заметку ",
+    )
+    for prefix in create_note_prefixes:
+        if normalized.startswith(prefix):
+            content = normalized[len(prefix):].strip(" .,:;!-")
+            if prefix == "запомни ":
+                if any(marker in content for marker in personal_markers):
+                    break
+            if content:
+                return IntentResult(intent="create_note", data={"content": content})
+
+    if normalized.startswith("запомни "):
+        memory_text = normalized[len("запомни "):].strip(" .,:;!-")
+        if memory_text and any(marker in memory_text for marker in personal_markers):
+            return IntentResult(intent="remember_user_profile", data={"memory": memory_text})
+
+    get_profile_variants = {
+        "что ты обо мне помнишь",
+        "что ты про меня помнишь",
+        "что ты помнишь обо мне",
+        "что ты помнишь про меня",
+        "что ты знаешь обо мне",
+        "мои предпочтения",
+        "какие у меня предпочтения",
+    }
+    if normalized in get_profile_variants:
+        return IntentResult(intent="get_user_profile", data={})
+
+    forget_prefixes = (
+        "забудь ",
+        "удали из памяти ",
+        "стереть из памяти ",
+    )
+    for prefix in forget_prefixes:
+        if normalized.startswith(prefix):
+            target = normalized[len(prefix):].strip(" .,:;!-")
+            if target:
+                return IntentResult(intent="forget_user_profile", data={"target": target})
+
+    if normalized in {
+        "очисти личную память",
+        "сбрось личную память",
+        "очистить личную память",
+        "сбросить личную память",
+        "забудь обо мне все",
+        "забудь про меня все",
+    }:
+        return IntentResult(intent="forget_user_profile", data={"target": "все"})
+
+    return None
+
+def is_conceptual_question(text: str) -> bool:
+    if not re.match(
+        r"^(?:как|почему|зачем|что такое|что означает|чем отличается|в ч[её]м разница|объясни,?\s+(?:как|почему|зачем|что такое|чем отличается))\b",
+        text,
+    ):
+        return False
+    if re.search(
+        r"\b(?:мой|моя|моё|мое|мои|моих|моим|моём|моем|наш|наша|наше|наши|наших|сегодня|завтра|вчера)\b|\bу (?:меня|нас)\b",
+        text,
+    ):
+        return False
+    if re.search(
+        r"\b(?:в|из) (?:памяти|заметках|документах|календаре|обсидиане|obsidian|проекте|файле)\b"
+        r"|\b(?:эта|эти|этот|эту|этом|этих)\s+(?:заметк\w*|запис\w*|файл\w*|документ\w*|задач\w*|событ\w*|проект\w*)\b",
+        text,
+    ):
+        return False
+    return not bool(re.search(
+        r"\b(?:добавь|создай|удали|очисти|запиши|сохрани|открой|покажи|найди|запусти|измени|обнови|синхронизируй|выгрузи|экспортируй|нажми|кликни|отправь|сделай|напомни)\b",
+        text,
+    ))
 
 
 def detect_early_fast_intent(user_text: str) -> IntentResult | None:

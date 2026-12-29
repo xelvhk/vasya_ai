@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from scripts.build_macos_app import EVENTKIT_PURPOSE_STRINGS
 
 from scripts.smoke_macos_app import (
     MacOSAppSmokeConfig,
@@ -46,6 +47,18 @@ class SmokeMacOSAppTests(unittest.TestCase):
 
         failures = {check.name: check.message for check in checks if check.state == "FAIL"}
         self.assertIn("CFBundleExecutable", failures)
+
+    def test_validate_app_bundle_requires_eventkit_purpose_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = MacOSAppSmokeConfig(root_dir=Path(tmp))
+            _create_app_bundle(config)
+            with config.info_plist_path.open("rb") as file:
+                plist = plistlib.load(file)
+            del plist["NSCalendarsFullAccessUsageDescription"]
+            with config.info_plist_path.open("wb") as file:
+                plistlib.dump(plist, file)
+            checks = validate_app_bundle(config)
+        self.assertIn("NSCalendarsFullAccessUsageDescription", {check.name for check in checks if check.state == "FAIL"})
 
     def test_run_smoke_skips_launch_when_structure_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,6 +105,7 @@ def _create_app_bundle(
         "CFBundleExecutable": executable_name,
         "CFBundleDisplayName": config.app_name,
     }
+    plist.update(EVENTKIT_PURPOSE_STRINGS)
     with config.info_plist_path.open("wb") as file:
         plistlib.dump(plist, file)
 

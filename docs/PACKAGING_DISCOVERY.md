@@ -11,7 +11,7 @@ prototype must preserve.
 - If the desktop shell exits with a non-zero `SystemExit`, `main.py` falls back
   to `scripts.hotkey_daemon.main`.
 - Optional local API entrypoint remains:
-  `python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787`.
+  `python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787 --no-proxy-headers`.
 
 ## Runtime Prerequisites
 
@@ -44,10 +44,8 @@ prototype must preserve.
 
 ## Assets To Include
 
-- Runtime avatar assets live under `assets/`, including `assets/vasya_avatar.svg`
-  and the `assets/skins/vasya_pro` skin pack.
-- The `vasya_pro` skin pack includes `manifest.json`, `preview.png`, and WebP
-  frames for idle, listening, speaking, thinking, and error states.
+- Runtime avatar assets live under `assets/skins/pixel_vasya/`. Include
+  `manifest.json` and `atlas.png` in the application bundle.
 - Generated Finder metadata such as `.DS_Store` should not be bundled.
 - User-provided custom skins or images remain user data and should stay outside
   the application bundle.

@@ -30,8 +30,8 @@ def install_autostart() -> None:
 
     payload = {
         "Label": LAUNCH_AGENT_LABEL,
-        "ProgramArguments": [sys.executable, str(ROOT_DIR / "main.py")],
-        "WorkingDirectory": str(ROOT_DIR),
+        "ProgramArguments": [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(ROOT_DIR / "main.py")],
+        "WorkingDirectory": str(APP_PATHS.root),
         "RunAtLoad": True,
         "KeepAlive": False,
         "StandardOutPath": str(APP_PATHS.log_file("launchagent.out.log")),

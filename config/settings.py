@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 from config.app_paths import ensure_app_directories, resolve_app_paths
+from config.desktop_model import load_choice
 from config.runtime_env import ensure_runtime_env_file
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
@@ -49,15 +50,17 @@ def _runtime_path(
     return str(base / path)
 
 
-APP_VERSION = os.getenv("APP_VERSION", "0.6.0")
+APP_VERSION = "0.7.0-beta.2" if getattr(sys, "frozen", False) else os.getenv("APP_VERSION", "0.7.0-beta.2")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
-OLLAMA_FAST_MODEL = os.getenv("OLLAMA_FAST_MODEL", OLLAMA_MODEL)
-OLLAMA_REASONING_MODEL = os.getenv("OLLAMA_REASONING_MODEL", OLLAMA_MODEL)
+DESKTOP_MODEL = load_choice(APP_PATHS.config_dir) if not APP_PATHS.source_compat else None
+OLLAMA_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_MODEL", "llama3")
+OLLAMA_FAST_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_FAST_MODEL", OLLAMA_MODEL)
+OLLAMA_REASONING_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_REASONING_MODEL", OLLAMA_MODEL)
 OLLAMA_FAST_THINK = os.getenv("OLLAMA_FAST_THINK", "false").lower() == "true"
 OLLAMA_FAST_TEMPERATURE = float(os.getenv("OLLAMA_FAST_TEMPERATURE", "0.1"))
 OLLAMA_FAST_NUM_PREDICT = int(os.getenv("OLLAMA_FAST_NUM_PREDICT", "120"))
-OLLAMA_CHAT_MODEL = os.getenv("OLLAMA_CHAT_MODEL", "auto")
+OLLAMA_FAST_KEEP_ALIVE = os.getenv("OLLAMA_FAST_KEEP_ALIVE", "15m")
+OLLAMA_CHAT_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_CHAT_MODEL", "auto")
 OLLAMA_CHAT_MODEL_CANDIDATES = tuple(
     candidate.strip()
     for candidate in os.getenv(
@@ -250,16 +253,12 @@ LOG_INCLUDE_TEXT_CONTENT = os.getenv("LOG_INCLUDE_TEXT_CONTENT", "false").lower(
 LOG_MAX_FIELD_LENGTH = int(os.getenv("LOG_MAX_FIELD_LENGTH", "240"))
 TTS_BACKEND = os.getenv("TTS_BACKEND", "auto")
 VOICE_INPUT_BACKEND = os.getenv("VOICE_INPUT_BACKEND", "auto")
-HOTKEY_COMBINATION = os.getenv("HOTKEY_COMBINATION", "<cmd>+<option>+<space>")
-HOTKEY_TEXT_COMBINATION = os.getenv("HOTKEY_TEXT_COMBINATION", "<cmd>+<option>+k")
-HOTKEY_EXIT_COMBINATION = os.getenv("HOTKEY_EXIT_COMBINATION", "<cmd>+<option>+q")
+_HOTKEY_PREFIX = "<ctrl>+<alt>" if sys.platform == "win32" else "<cmd>+<option>"
+HOTKEY_COMBINATION = os.getenv("HOTKEY_COMBINATION", f"{_HOTKEY_PREFIX}+<space>")
+HOTKEY_TEXT_COMBINATION = os.getenv("HOTKEY_TEXT_COMBINATION", f"{_HOTKEY_PREFIX}+k")
+HOTKEY_EXIT_COMBINATION = os.getenv("HOTKEY_EXIT_COMBINATION", f"{_HOTKEY_PREFIX}+q")
 AVATAR_IMAGE_PATH = os.getenv("AVATAR_IMAGE_PATH", "").strip()
 AVATAR_SKIN = os.getenv("AVATAR_SKIN", "classic").strip()
-AVATAR_PACK_SKINS = [
-    item.strip()
-    for item in os.getenv("AVATAR_PACK_SKINS", "vasya_pro,vasya_pro_female").split(",")
-    if item.strip()
-]
 AVATAR_SIZE = int(os.getenv("AVATAR_SIZE", "210"))
 AVATAR_STATE_FILE = _runtime_path(
     "AVATAR_STATE_FILE",
@@ -273,7 +272,7 @@ AVATAR_CUSTOM_SKIN_FILE = _runtime_path(
 )
 TTS_VOICE = os.getenv("TTS_VOICE", "Milena")
 TTS_RATE = int(os.getenv("TTS_RATE", "185"))
-TTS_PROFILE = os.getenv("TTS_PROFILE", "ruslan_direct")
+TTS_PROFILE = os.getenv("TTS_PROFILE", "silero_aidar")
 TTS_STATE_FILE = _runtime_path(
     "TTS_STATE_FILE",
     APP_PATHS.state_file("tts_settings.json"),
@@ -376,6 +375,10 @@ API_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("API_RATE_LIMIT_WINDOW_SECONDS", "
 API_RATE_LIMIT_CHAT_MAX = int(os.getenv("API_RATE_LIMIT_CHAT_MAX", "30"))
 API_RATE_LIMIT_PIPELINE_MAX = int(os.getenv("API_RATE_LIMIT_PIPELINE_MAX", "20"))
 API_RATE_LIMIT_MORNING_BRIEF_MAX = int(os.getenv("API_RATE_LIMIT_MORNING_BRIEF_MAX", "10"))
+API_RATE_LIMIT_VOICE_MAX = int(os.getenv("API_RATE_LIMIT_VOICE_MAX", "6"))
+API_RATE_LIMIT_VIDEO_MAX = int(os.getenv("API_RATE_LIMIT_VIDEO_MAX", "3"))
+API_MEDIA_VOICE_CONCURRENCY_MAX = int(os.getenv("API_MEDIA_VOICE_CONCURRENCY_MAX", "2"))
+API_MEDIA_VIDEO_CONCURRENCY_MAX = int(os.getenv("API_MEDIA_VIDEO_CONCURRENCY_MAX", "1"))
 API_RATE_LIMIT_WS_MESSAGES_MAX = int(os.getenv("API_RATE_LIMIT_WS_MESSAGES_MAX", "40"))
 API_RATE_LIMIT_WS_CONNECTIONS_MAX = int(os.getenv("API_RATE_LIMIT_WS_CONNECTIONS_MAX", "3"))
 INTEGRATIONS_STATE_FILE = _runtime_path(
@@ -413,6 +416,12 @@ PIPER_MODEL_PATH = _runtime_path(
 )
 PIPER_SPEAKER = os.getenv("PIPER_SPEAKER", "")
 PIPER_LENGTH_SCALE = os.getenv("PIPER_LENGTH_SCALE", "1.0")
+SILERO_MODEL_PATH = _runtime_path(
+    "SILERO_MODEL_PATH",
+    APP_PATHS.data_dir / "voices" / "v5_5_ru.pt",
+)
+SILERO_PYTHON = os.getenv("SILERO_PYTHON", "").strip() or sys.executable
+SILERO_SPEED = 1.25
 XTTS_COMMAND = os.getenv("XTTS_COMMAND", "tts")
 XTTS_MODEL_NAME = os.getenv(
     "XTTS_MODEL_NAME",

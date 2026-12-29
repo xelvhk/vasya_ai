@@ -18,6 +18,9 @@ default so PyInstaller does not write to `~/Library/Application Support`.
 ## Output
 
 - App bundle: `build/packaging/dist/Vasya AI.app`
+- The app bundle declares Calendar and Reminders full-access purpose strings.
+  EventKit requires full system access to read, but the Eva connector exposes
+  only read operations and never requests permission during readiness checks.
 - Onedir payload: `build/packaging/dist/Vasya AI`
 - Doctor companion: `build/packaging/doctor-dist/Vasya AI Doctor`
 - Unsigned ZIP artifact: `build/packaging/release/Vasya-AI-macos-unsigned.zip`

@@ -6,11 +6,13 @@ Vasya combines a PySide desktop companion with **Vasya Project OS**, a browser-b
 dashboard for local projects, tasks, status, and context. Core data stays on the
 user's machine; external services are optional.
 
-**Current tagged release:** `v0.6.0`
+**Stable release** — `v0.6.0`
 
-**Current development track:** `v0.7.0` macOS tester artifact
+**[Vasya AI 0.7.0 Beta 2 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.2)**
 
 **Language:** English | [Русский](README.ru.md)
+
+[Desktop builds and installation guide](docs/DESKTOP_RELEASE.md)
 
 ## Product preview
 
@@ -23,10 +25,11 @@ with the maintainer's projects or local paths.
 
 ### Desktop assistant
 
-![Vasya desktop assistant settings with avatar preview](docs/screenshots/desktop-settings.png)
-
 The desktop shell provides the avatar, tray controls, global hotkeys, voice
 activation, dictation, and local settings.
+
+[Pixel Vasya](docs/PIXEL_VASYA_WIDGET.md) is the desktop widget's sole character.
+He takes short walks along the bottom edge of the desktop.
 
 ## What works today
 
@@ -45,13 +48,12 @@ activation, dictation, and local settings.
 
 These capabilities are planned or still being completed:
 
-- There is no signed or notarized DMG yet. The current macOS build is an unsigned
-  tester ZIP.
+- There is no signed or notarized DMG yet. The beta includes a test DMG for Apple Silicon.
 - Eva ingestion through Apple Reminders and Calendar does not read records yet.
-  Permission handling, selection, normalization, and sync remain in progress.
+  Permission requests are implemented. Selection, normalization, and sync remain in progress.
 - Voice-triggered task creation in external systems, commits, and pushes are not
   enabled. Mutating agent actions will require an approval queue.
-- Windows and Linux installers are not available.
+- The Windows x64 installer passed automated checks on Windows Server 2022. There is no Linux installer.
 
 See the [ordered execution plan](docs/EXECUTION_PLAN.md) for the exact current
 slice and acceptance criteria.
@@ -91,12 +93,16 @@ Start the local API:
 
 ```bash
 source .venv/bin/activate
-python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787 --reload
+python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8787 --no-proxy-headers --reload
 ```
 
 Open [http://127.0.0.1:8787/control-center](http://127.0.0.1:8787/control-center).
 API authentication is enabled by default. Use the **Connection** control with
 the `VASYA_API_AUTH_TOKEN` from your local `.env`.
+
+The desktop widget owns the background lo-fi radio. Control it from Project OS,
+the tray, or the character's context menu. See [docs/FOCUS_RADIO.md](docs/FOCUS_RADIO.md)
+for setup and the shared data-directory requirement.
 
 ## Voice typing
 

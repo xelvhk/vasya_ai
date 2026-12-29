@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
@@ -73,7 +74,8 @@ def run_build(
         print("macOS doctor packaging must run on macOS. Use --dry-run --allow-non-macos to inspect the command.")
         return 1
 
-    pyinstaller = resolve_pyinstaller(config.root_dir)
+    use_module = importlib.util.find_spec("PyInstaller") is not None
+    pyinstaller = sys.executable if use_module else resolve_pyinstaller(config.root_dir)
     if pyinstaller is None:
         if dry_run:
             pyinstaller = "pyinstaller"
@@ -82,6 +84,8 @@ def run_build(
             return 1
 
     command = pyinstaller_command(config, pyinstaller=pyinstaller)
+    if use_module:
+        command[1:1] = ["-m", "PyInstaller"]
     if dry_run:
         print(" ".join(command))
         return 0

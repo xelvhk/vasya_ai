@@ -38,6 +38,14 @@ def test_mac_pulls_and_confirms_video_note(tmp_path, monkeypatch) -> None:
         response.raise_for_status()
         return response.json()
 
+    def lose_confirmation(url, api_key, body=None):
+        if body is not None:
+            raise TimeoutError("Confirmation failed")
+        return local_request(url, api_key)
+
+    monkeypatch.setattr(sync_video_notes, "_request_json", lose_confirmation)
+    assert sync_video_notes.sync_once("http://127.0.0.1:8765", "secret", vault) == (0, 1)
+    assert len(list(vault.rglob("*.md"))) == 1
     monkeypatch.setattr(sync_video_notes, "_request_json", local_request)
     assert sync_video_notes.sync_once("http://127.0.0.1:8765", "secret", vault) == (1, 0)
     assert sync_video_notes.sync_once("http://127.0.0.1:8765", "secret", vault) == (0, 0)
@@ -133,3 +141,52 @@ def test_launch_agent_install_rejects_public_key_file(tmp_path) -> None:
     key_file.chmod(0o644)
     with pytest.raises(ValueError, match="owner-only"):
         video_note_sync_launchd.install_launch_agent({}, tmp_path / "sync.plist", key_file)
+
+
+def test_install_preserves_existing_directory_permissions(tmp_path, monkeypatch):
+    logs = tmp_path / "existing"
+    logs.mkdir(mode=0o755)
+    logs.chmod(0o755)
+    key = tmp_path / "key"
+    key.write_text("test-only")
+    key.chmod(0o600)
+    monkeypatch.setattr(video_note_sync_launchd.subprocess, "run", lambda *a, **k: None)
+    video_note_sync_launchd.install_launch_agent(
+        {"StandardOutPath": str(logs / "sync.log")}, tmp_path / "test.plist", key
+    )
+    assert logs.stat().st_mode & 0o777 == 0o755
+
+
+def test_failed_stop_keeps_agent_for_retry(tmp_path, monkeypatch):
+    import subprocess
+
+    plist = tmp_path / "test.plist"
+    plist.write_bytes(b"existing")
+
+    def failed_stop(args, *, check):
+        if check:
+            raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(args, 1)
+
+    monkeypatch.setattr(subprocess, "run", failed_stop)
+    with pytest.raises(subprocess.CalledProcessError):
+        video_note_sync_launchd.uninstall_launch_agent(plist)
+    assert plist.read_bytes() == b"existing"
+
+
+def test_invalid_revision_never_writes_or_logs_payload(tmp_path, monkeypatch, capsys):
+    (tmp_path / "30_Knowledge").mkdir()
+    item = dict(video_id="a" * 64, subtitle_origin="original", subtitle_srt="private",
+                summary="private", revision="bad")
+    monkeypatch.setattr(sync_video_notes, "_request_json", lambda *args: {"items": [item]})
+    assert sync_video_notes.sync_once("https://example.test", "key", tmp_path) == (0, 1)
+    assert not list(tmp_path.rglob("*.md"))
+    assert "private" not in capsys.readouterr().err
+
+
+def test_multiline_key_rejected(tmp_path):
+    key = tmp_path / "key"
+    key.write_text("first\nsecond")
+    key.chmod(0o600)
+    with pytest.raises(ValueError):
+        sync_video_notes.read_api_key_file(key)

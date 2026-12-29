@@ -47,7 +47,6 @@ def install_launch_agent(payload: dict, plist_path: Path, api_key_file: Path) ->
     plist_path.parent.mkdir(parents=True, exist_ok=True)
     log_dir = Path(payload["StandardOutPath"]).parent
     log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    log_dir.chmod(0o700)
     with plist_path.open("xb") as handle:
         os.fchmod(handle.fileno(), 0o600)
         plistlib.dump(payload, handle)
@@ -64,7 +63,7 @@ def uninstall_launch_agent(plist_path: Path) -> None:
     if not plist_path.exists():
         return
     subprocess.run(
-        ["launchctl", "bootout", f"gui/{os.getuid()}", str(plist_path)], check=False
+        ["launchctl", "bootout", f"gui/{os.getuid()}", str(plist_path)], check=True
     )
     plist_path.unlink()
 

@@ -3,7 +3,8 @@
 The Mac owns the Obsidian vault. Vasya can queue a reviewed transcript on the
 server while the Mac is offline. This LaunchAgent checks the queue every five
 minutes, writes notes under `30_Knowledge/Video`, and acknowledges a revision
-only after the file is written. Repeated runs update the same note.
+only after the file is written. A retry after a failed acknowledgement rewrites the same generated note.
+Keep manual annotations in a separate linked note to avoid losing edits.
 
 ## Prerequisites
 
@@ -40,7 +41,7 @@ chmod 600 "$KEY_FILE"
 
 `render` prints the plist without installing it or contacting the server. The
 installer refuses to overwrite an existing agent, verifies the key file, and
-loads `~/Library/LaunchAgents/com.vasya.video-note-sync.plist`. The plist uses
+loads `~/Library/LaunchAgents/com.vasya.video-note-sync.plist`. If stopping the agent fails, its plist stays in place for diagnosis. The plist uses
 the Python executable and repository path used during installation. Reinstall
 after moving either one.
 

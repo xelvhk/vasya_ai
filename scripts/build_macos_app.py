@@ -17,7 +17,7 @@ EVENTKIT_PURPOSE_STRINGS = {
     "NSMicrophoneUsageDescription": "Вася использует микрофон для голосовых команд и диктовки.",
     "CFBundleIdentifier": "com.vasya.ai",
     "CFBundleShortVersionString": "0.7.0",
-    "CFBundleVersion": "0.7.0b2",
+    "CFBundleVersion": "0.7.0b3",
     "NSCalendarsFullAccessUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",
     "NSRemindersFullAccessUsageDescription": "Vasya AI reads reminder lists selected for Eva project sync. It does not change reminders.",
     "NSCalendarsUsageDescription": "Vasya AI reads calendars selected for Eva project sync. It does not change events.",

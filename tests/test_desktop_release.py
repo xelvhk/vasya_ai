@@ -84,3 +84,19 @@ class DesktopReleaseTests(unittest.TestCase):
                      'assets/credentials.json', 'assets/user.sqlite', '../untrusted'):
             self.assertTrue(forbidden(path), path)
         self.assertFalse(forbidden('assets/skins/pixel_vasya/manifest.json'))
+
+
+def test_beta_installer_versions_match_release():
+    from scripts.build_macos_app import EVENTKIT_PURPOSE_STRINGS as info
+
+    root = Path(__file__).resolve().parents[1]
+    version = (root / ".env.example").read_text(encoding="utf-8").splitlines()[0].removeprefix("APP_VERSION=")
+    base, beta = version.split("-beta.")
+    assert info["CFBundleShortVersionString"] == base
+    assert info["CFBundleVersion"] == f"{base}b{beta}"
+    installer = (root / "packaging/windows.iss").read_text(encoding="utf-8").splitlines()
+    assert f"AppVersion={base} Beta {beta}" in installer
+    assert f"VersionInfoVersion={base}.{beta}" in installer
+    assert f'APP_VERSION = "{version}" if getattr(sys, "frozen", False)' in (
+        root / "config/settings.py"
+    ).read_text(encoding="utf-8")

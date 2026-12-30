@@ -2,7 +2,7 @@
 AppId=com.vasya.ai
 AppName=Vasya AI
 AppVersion=0.7.0 Beta 3
-VersionInfoVersion=0.7.0.2
+VersionInfoVersion=0.7.0.3
 DefaultDirName={localappdata}\Programs\Vasya AI
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

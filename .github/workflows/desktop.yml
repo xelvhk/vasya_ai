@@ -34,6 +34,7 @@ jobs:
       - if: runner.os == 'macOS'
         env:
           VASYA_APP_DATA_DIR: ${{ runner.temp }}/profile
+          VASYA_VERIFY_STT_RUNTIME: '1'
           VOICE_RUNTIME_PREWARM_ENABLED: 'false'
           MORNING_SHOW_PREWARM_ENABLED: 'false'
         run: |

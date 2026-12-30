@@ -1,8 +1,14 @@
 from __future__ import annotations
 
-from faster_whisper import WhisperModel
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
+
+from voice import tinyasr
 
 from config.settings import (
+    STT_BACKEND,
     STT_QUALITY_PROFILE,
     STT_FINAL_BEAM_SIZE,
     STT_LANGUAGE,
@@ -21,6 +27,9 @@ _MODEL_USAGE_LOGGED: set[tuple[str, str]] = set()
 
 
 def transcribe(audio_path: str) -> TranscriptionResult:
+    if STT_BACKEND == "tinyasr":
+        text = " ".join(row[2] for row in tinyasr.segments(audio_path))
+        return TranscriptionResult(text, STT_LANGUAGE, None, None)
     model = _get_model_with_fallback(
         preferred_model_name=WHISPER_FINAL_MODEL,
         fallback_model_name=WHISPER_PARTIAL_MODEL,
@@ -50,6 +59,8 @@ def transcribe(audio_path: str) -> TranscriptionResult:
 
 
 def transcribe_partial(audio_path: str) -> str:
+    if STT_BACKEND == "tinyasr":
+        return transcribe(audio_path).text
     model = _get_model_with_fallback(
         preferred_model_name=WHISPER_PARTIAL_MODEL,
         fallback_model_name=WHISPER_PARTIAL_MODEL,
@@ -69,7 +80,9 @@ def transcribe_partial(audio_path: str) -> str:
 
 
 def transcribe_timed(audio_path: str) -> tuple[tuple[float, float, str], ...]:
-    """Transcribe media audio with timestamps and automatic language detection."""
+    """Use the configured language for TinyASR and autodetection for Whisper."""
+    if STT_BACKEND == "tinyasr":
+        return tinyasr.segments(audio_path)
     model = _get_model_with_fallback(
         preferred_model_name=WHISPER_FINAL_MODEL,
         fallback_model_name=WHISPER_PARTIAL_MODEL,
@@ -86,6 +99,13 @@ def transcribe_timed(audio_path: str) -> tuple[tuple[float, float, str], ...]:
 
 def prewarm_stt_models(*, include_final: bool = True) -> None:
     try:
+        if STT_BACKEND == "tinyasr":
+            if not tinyasr.cache_complete():
+                log_voice_event("stt_prewarm_skipped backend=tinyasr missing_assets")
+                return
+            tinyasr.runtime()
+            log_voice_event("stt_prewarm_done backend=tinyasr")
+            return
         _get_model_with_fallback(
             preferred_model_name=WHISPER_PARTIAL_MODEL,
             fallback_model_name=WHISPER_PARTIAL_MODEL,
@@ -111,6 +131,7 @@ def _get_model(model_name: str) -> WhisperModel:
     if model is not None:
         return model
 
+    from faster_whisper import WhisperModel
     model = WhisperModel(model_name)
     _MODEL_CACHE[model_name] = model
     return model

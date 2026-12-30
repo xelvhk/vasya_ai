@@ -50,7 +50,7 @@ def _runtime_path(
     return str(base / path)
 
 
-APP_VERSION = "0.7.0-beta.2" if getattr(sys, "frozen", False) else os.getenv("APP_VERSION", "0.7.0-beta.2")
+APP_VERSION = "0.7.0-beta.3" if getattr(sys, "frozen", False) else os.getenv("APP_VERSION", "0.7.0-beta.3")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
 DESKTOP_MODEL = load_choice(APP_PATHS.config_dir) if not APP_PATHS.source_compat else None
 OLLAMA_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_MODEL", "llama3")
@@ -60,6 +60,7 @@ OLLAMA_FAST_THINK = os.getenv("OLLAMA_FAST_THINK", "false").lower() == "true"
 OLLAMA_FAST_TEMPERATURE = float(os.getenv("OLLAMA_FAST_TEMPERATURE", "0.1"))
 OLLAMA_FAST_NUM_PREDICT = int(os.getenv("OLLAMA_FAST_NUM_PREDICT", "120"))
 OLLAMA_FAST_KEEP_ALIVE = os.getenv("OLLAMA_FAST_KEEP_ALIVE", "15m")
+ADAPTIVE_MODELS = os.getenv("OLLAMA_ADAPTIVE_MODELS", "true").lower() == "true"
 OLLAMA_CHAT_MODEL = DESKTOP_MODEL or os.getenv("OLLAMA_CHAT_MODEL", "auto")
 OLLAMA_CHAT_MODEL_CANDIDATES = tuple(
     candidate.strip()
@@ -82,7 +83,7 @@ AUDIO_FILENAME = _runtime_path(
     APP_PATHS.cache_path("audio") / "input.wav",
     legacy_default="input.wav",
 )
-RECORD_SECONDS = int(os.getenv("RECORD_SECONDS", "3"))
+RECORD_SECONDS = int(os.getenv("RECORD_SECONDS", "5"))
 VOICE_ULTRA_FAST_MODE = os.getenv("VOICE_ULTRA_FAST_MODE", "true").lower() == "true"
 VOICE_ULTRA_FAST_SKIP_CONFIRM_FOR_FAST_INTENTS = os.getenv(
     "VOICE_ULTRA_FAST_SKIP_CONFIRM_FOR_FAST_INTENTS",
@@ -174,6 +175,9 @@ VOICE_AUTO_INTERRUPT_HITS_NOISY = int(
 INTERRUPT_LISTEN_DELAY_SECONDS = float(
     os.getenv("INTERRUPT_LISTEN_DELAY_SECONDS", "0.45")
 )
+STT_BACKEND = os.getenv("STT_BACKEND", "tinyasr").strip().lower()
+if STT_BACKEND not in {"tinyasr", "whisper"}:
+    raise ValueError("STT_BACKEND must be tinyasr or whisper")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "base")
 STT_QUALITY_PROFILE = os.getenv("STT_QUALITY_PROFILE", "balanced").strip().lower()
 _STT_PROFILE_DEFAULTS = {

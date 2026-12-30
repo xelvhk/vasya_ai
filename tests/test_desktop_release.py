@@ -40,7 +40,8 @@ class DesktopReleaseTests(unittest.TestCase):
 
     def test_release_comparison(self):
         from services.desktop_setup import newer
-        self.assertTrue(newer('v0.7.0', '0.7.0-beta.2'))
+        self.assertTrue(newer('v0.7.0-beta.3', '0.7.0-beta.2'))
+        self.assertTrue(newer('v0.7.0', '0.7.0-beta.3'))
         self.assertTrue(newer('v0.10.0', '0.9.0'))
         self.assertFalse(newer('v0.6.0', '0.7.0'))
         self.assertFalse(newer('v0.7.0', '0.7.0'))

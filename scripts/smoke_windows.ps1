@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Requires a disposable GitHub runner' }
 $dir = Join-Path $env:RUNNER_TEMP 'Vasya smoke'
 $env:VASYA_APP_DATA_DIR = Join-Path $env:RUNNER_TEMP 'Vasya test data'
+$env:VASYA_VERIFY_STT_RUNTIME = '1'
 $env:VOICE_RUNTIME_PREWARM_ENABLED = 'false'
 $env:MORNING_SHOW_PREWARM_ENABLED = 'false'
 $installer = "$PWD\build\packaging\release\Vasya-Setup-x64.exe"

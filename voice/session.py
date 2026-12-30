@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
@@ -28,6 +29,7 @@ from config.settings import (
     MAX_VOICE_RETRIES,
     MIN_AUDIO_RMS,
     RECORD_SECONDS,
+    STT_BACKEND,
     STT_CONFIRMATION_LOGPROB_THRESHOLD,
     STT_CONFIRMATION_NO_SPEECH_THRESHOLD,
     VOICE_AUTO_INTERRUPT_SAMPLE_SECONDS,
@@ -52,7 +54,7 @@ from core.agent_policy import role_for_intent
 from core.models import IntentResult
 from core.orchestrator import process_text_detailed
 from core.router import route_intent
-from services.chat_service import generate_chat_reply_local_fast, get_last_chat_prompt_pack
+from services.chat_service import generate_chat_reply_local_fast, get_last_chat_prompt_pack, spoken_chat
 from services.game_service import is_active_game_fast_phrase
 from services.morning_show_service import get_morning_show_message
 from services.speed_report_service import derive_ultra_fast_recovery_rms_range
@@ -66,7 +68,7 @@ from utils.system_intents import detect_system_intent
 from voice.recorder import record_audio
 from voice.models import TranscriptionResult
 from voice.stt import transcribe
-from voice.tts import is_speaking, speak, stop_speaking
+from voice.tts import is_speaking, speak, speech_stop_signal, stop_speaking
 
 _PARTIAL_FAST_CHAT_PHRASES: dict[str, str] = {
     "да": "Понял, можно отвечать.",
@@ -305,13 +307,41 @@ def run_voice_interaction() -> AssistantControlAction:
         assistant_state.set(AssistantStateName.THINKING, _thinking_message_for(user_text))
         intent_started = time.perf_counter()
         used_local_fast_lane = False
+        spoken_chunks: list[str] = []
+        stop_signal = speech_stop_signal()
+
+        def _on_chunk_spoken(chunk: str) -> None:
+            nonlocal first_response_ms
+            if first_response_ms is None:
+                first_response_ms = (time.perf_counter() - interaction_started) * 1000
+            spoken_chunks.append(chunk)
+            assistant_state.set(AssistantStateName.SPEAKING, " ".join(spoken_chunks).strip())
+
         result = _try_local_fast_lane(user_text)
+        prefix = ""
+        early = None
         if result is None:
-            result = process_text_detailed(user_text)
+            # Chat replies are capped at two sentences. Only the first needs a worker.
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-first") as worker:
+                def play_first(sentence: str) -> BargeInOutcome:
+                    if stop_signal.is_set():
+                        return BargeInOutcome(None, 0)
+                    return _speak_with_barge_in(sentence, auto_interrupt_config, on_chunk=_on_chunk_spoken)
+
+                def start_sentence(sentence: str) -> None:
+                    nonlocal early, prefix
+                    if early is None and not stop_signal.is_set():
+                        prefix = sentence
+                        early = worker.submit(play_first, sentence)
+
+                with spoken_chat(start_sentence, stop_signal.is_set):
+                    result = process_text_detailed(user_text)
+                intent_finished = time.perf_counter()
         else:
+            intent_finished = time.perf_counter()
             used_local_fast_lane = True
             local_fast_lane_hits += 1
-        metrics["intent_ms"] += (time.perf_counter() - intent_started) * 1000
+        metrics["intent_ms"] += (intent_finished - intent_started) * 1000
         current_intent = str(getattr(result, "intent", "unknown") or "unknown")
         current_role = str(getattr(result, "role", "chat_agent") or "chat_agent")
         if primary_intent is None:
@@ -324,35 +354,27 @@ def run_voice_interaction() -> AssistantControlAction:
             if chat_pack:
                 chat_pack_counts[chat_pack] = chat_pack_counts.get(chat_pack, 0) + 1
         if first_action_ms is None:
-            first_action_ms = (time.perf_counter() - interaction_started) * 1000
+            first_action_ms = (intent_finished - interaction_started) * 1000
         response = result.response
-        if response:
-            spoken_chunks: list[str] = []
-
-            def _on_chunk_spoken(chunk: str) -> None:
-                spoken_chunks.append(chunk)
-                assistant_state.set(
-                    AssistantStateName.SPEAKING,
-                    " ".join(spoken_chunks).strip(),
-                )
-
-            if first_response_ms is None:
-                first_response_ms = (time.perf_counter() - interaction_started) * 1000
-            barge_in_outcome = _speak_with_barge_in(
-                response,
-                auto_interrupt_config,
-                on_chunk=_on_chunk_spoken,
-            )
+        barge_in_outcome = early.result() if early else None
+        if barge_in_outcome:
             metrics["tts_ms"] += barge_in_outcome.tts_ms
-            if barge_in_outcome.interrupted_text:
-                pending_user_text = barge_in_outcome.interrupted_text
-                keep_conversation_open = True
-                barge_in_count += 1
-                if barge_in_outcome.likely_false:
-                    barge_in_false_count += 1
-                continue
+            response = response.removeprefix(prefix).strip()
+        if response and not (barge_in_outcome and barge_in_outcome.interrupted_text):
+            if not (stop_signal.is_set() and (early or current_intent == "chat")):
+                barge_in_outcome = _speak_with_barge_in(
+                    response, auto_interrupt_config, on_chunk=_on_chunk_spoken,
+                )
+                metrics["tts_ms"] += barge_in_outcome.tts_ms
+        if barge_in_outcome and barge_in_outcome.interrupted_text:
+            pending_user_text = barge_in_outcome.interrupted_text
+            keep_conversation_open = True
+            barge_in_count += 1
+            if barge_in_outcome.likely_false:
+                barge_in_false_count += 1
+            continue
 
-        if not result.needs_followup or followup_turns_left <= 0:
+        if stop_signal.is_set() or not result.needs_followup or followup_turns_left <= 0:
             break
 
         keep_conversation_open = True
@@ -640,6 +662,8 @@ def _speak_with_barge_in(
                 time.sleep(0.05)
                 continue
 
+            if stop_event.is_set():
+                return
             sample_rms = max(0.0, float(recording.rms))
             noise_ema_rms = (noise_ema_rms * 0.65) + (sample_rms * 0.35)
             with detected_lock:
@@ -656,19 +680,21 @@ def _speak_with_barge_in(
     monitor_thread = Thread(target=monitor, daemon=True)
     monitor_thread.start()
     started = time.perf_counter()
-    for chunk in chunks:
-        with detected_lock:
-            if detected["text"] is not None:
-                break
-        if on_chunk is not None:
-            on_chunk(chunk)
-        speak(chunk)
-        with detected_lock:
-            if detected["text"] is not None:
-                break
+    try:
+        for chunk in chunks:
+            with detected_lock:
+                if detected["text"] is not None:
+                    break
+            if on_chunk is not None:
+                on_chunk(chunk)
+            speak(chunk)
+            with detected_lock:
+                if detected["text"] is not None:
+                    break
+    finally:
+        stop_event.set()
+        monitor_thread.join(timeout=0.25)
     elapsed_ms = (time.perf_counter() - started) * 1000
-    stop_event.set()
-    monitor_thread.join(timeout=0.25)
     with detected_lock:
         interrupted = detected["text"]
         noise_mode = str(detected["noise_mode"])
@@ -1027,7 +1053,7 @@ def _capture_user_text(
         if record_seconds is not None
         else (
             min(float(RECORD_SECONDS), max(1.0, VOICE_ULTRA_FAST_MAX_RECORD_SECONDS))
-            if VOICE_ULTRA_FAST_MODE
+            if VOICE_ULTRA_FAST_MODE and STT_BACKEND != "tinyasr"
             else float(RECORD_SECONDS)
         )
     )
@@ -1043,7 +1069,9 @@ def _capture_user_text(
             partial_text_callback=_update_partial_transcript,
             early_stop_callback=_build_early_stop_callback(),
         )
-        total_capture_ms += (time.perf_counter() - record_started) * 1000
+        capture_ms = (time.perf_counter() - record_started) * 1000
+        total_capture_ms += max(0.0, capture_ms - recording.finalize_ms)
+        total_stt_ms += recording.finalize_ms
         log_voice_event(f"recording_rms={recording.rms:.2f}")
         last_rms = float(recording.rms)
 
@@ -1065,9 +1093,11 @@ def _capture_user_text(
                 last_rms=last_rms,
             )
 
-        stt_started = time.perf_counter()
-        transcription = transcribe(AUDIO_FILENAME)
-        total_stt_ms += (time.perf_counter() - stt_started) * 1000
+        transcription = recording.transcription
+        if transcription is None:
+            stt_started = time.perf_counter()
+            transcription = transcribe(AUDIO_FILENAME)
+            total_stt_ms += (time.perf_counter() - stt_started) * 1000
         if transcription.is_empty:
             log_voice_event(
                 "empty_transcription "
@@ -1184,7 +1214,7 @@ def _update_listening_status(message: str) -> None:
 
 
 def _update_partial_transcript(text: str) -> None:
-    assistant_state.set(AssistantStateName.LISTENING, f"Похоже, ты сказал: {text}...")
+    assistant_state.set(AssistantStateName.LISTENING, text if len(text) <= 108 else "…" + text[-107:])
 
 
 def _build_early_stop_callback():
@@ -1356,7 +1386,7 @@ def _confirm_transcription(candidate_text: str) -> str | None:
         log_voice_event("confirmation_failed reason=empty_transcription")
         return None
 
-    normalized = confirmation.text.strip().lower()
+    normalized = confirmation.text.strip().lower().rstrip(".!?")
     if normalized in {
         "да",
         "ага",

@@ -25,6 +25,7 @@ from config.settings import (  # noqa: E402
     OLLAMA_MODEL,
     OLLAMA_URL,
     STORAGE_DB_FILE,
+    STT_BACKEND,
     VASYA_API_AUTH_TOKEN,
     VASYA_API_REQUIRE_AUTH,
 )
@@ -165,7 +166,7 @@ def check_virtualenv() -> CheckResult:
 
 def check_python_modules() -> CheckResult:
     modules = [
-        "faster_whisper",
+        "wasmtime" if STT_BACKEND == "tinyasr" else "faster_whisper",
         "sounddevice",
         "scipy",
         "pydantic",

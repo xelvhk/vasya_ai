@@ -8,7 +8,7 @@ Vasya объединяет desktop-компаньона на PySide и **Vasya P
 
 **Стабильная версия** — `v0.6.0`
 
-**[Vasya AI 0.7.0 Beta 2 для Mac и Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.2)**
+**[Vasya AI 0.7.0 Beta 3 для Mac и Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.3)**
 
 **Язык:** [English](README.md) | Русский
 
@@ -170,9 +170,15 @@ scripts/avatar_widget.py   apps/control_center/*
 - Python 3.11+ и PySide6
 - FastAPI
 - Ollama
-- faster-whisper
+- TinyASR (Wasmtime)
 - SQLite
 - sounddevice и scipy
+
+## Распознавание речи в реальном времени
+
+TinyASR работает локально. При первом запуске распознавания Вася загружает около 35 МиБ из [репозитория TinyASR](https://github.com/dkaraush/tinyasr) и сверяет SHA-256. Чтобы подготовиться к работе без сети, выполните `python -m voice.tinyasr` в окружении проекта. Язык команд и субтитров задаёт `STT_LANGUAGE` — `ru` по умолчанию, также доступны `en` и `uk`. В окне виден черновик, команда выполняется только по итоговому тексту.
+
+Для автоопределения языка видео при запуске из исходников можно отдельно установить Whisper командой `python -m pip install -r requirements-whisper.txt`, указать `STT_BACKEND=whisper` в `.env` и перезапустить Васю.
 
 ## Тестовая macOS-сборка
 
@@ -200,7 +206,7 @@ scripts/avatar_widget.py   apps/control_center/*
 
 Основные группы:
 
-- LLM и голос: `OLLAMA_*`, `WHISPER_*`, `VOICE_*`, `TTS_*`
+- LLM и голос: `OLLAMA_*`, `STT_*`, `VOICE_*`, `TTS_*`
 - Desktop UI: `HOTKEY_*`, `AVATAR_*`
 - Интеграции: `GOOGLE_CALENDAR_*`, `NOTION_*`, `GITHUB_*`
 - API: `VASYA_API_AUTH_TOKEN`, `VASYA_API_REQUIRE_AUTH`,

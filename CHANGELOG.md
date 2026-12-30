@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0-beta.3
+
+- Stream local TinyASR transcripts and start speaking the first complete sentence while Ollama continues generating.
+- Shorten the pause for common read-only questions and reuse the Python Piper voice for short replies.
+- Adjust local chat model selection and retention to available memory. Whisper is optional for source installations.
+
 ## v0.7.0 - Draft
 
 ### Added

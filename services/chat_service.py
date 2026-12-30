@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Callable
 import re
 import time
 
@@ -21,6 +24,7 @@ from config.settings import (
     OLLAMA_FAST_MODEL,
 )
 from services.memory_service import get_memory_snapshot, search_memory
+from services.model_memory import policy
 from services.ollama_client import generate, generate_stream, resolve_chat_model
 from utils.chat_fast_replies import generate_local_chat_reply
 from utils.intent_fastpaths import is_conceptual_question
@@ -98,13 +102,18 @@ def generate_chat_reply(user_text: str) -> str:
         user_profile_hint=user_profile_hint,
         compact=use_quick_chat,
     )
-    model = _resolve_reply_model(use_quick_chat=use_quick_chat)
+    preferred = _resolve_reply_model(use_quick_chat=use_quick_chat)
+    selection = policy.choose(preferred)
+    model = selection.model or preferred
+    if selection.notify:
+        assistant_state.set(AssistantStateName.THINKING, "Мало памяти. Перехожу на лёгкую локальную модель.")
     num_predict = OLLAMA_CHAT_QUICK_NUM_PREDICT if use_quick_chat else OLLAMA_CHAT_NUM_PREDICT
     if OLLAMA_CHAT_STREAM:
         llm_started = time.perf_counter()
         reply = _generate_chat_reply_streaming(
             prompt,
             model=model,
+            keep_alive=selection.keep_alive,
             allow_greeting=allow_greeting,
             num_predict=num_predict,
         )
@@ -117,6 +126,7 @@ def generate_chat_reply(user_text: str) -> str:
         reply = generate(
             prompt,
             model=model,
+            keep_alive=selection.keep_alive,
             think=OLLAMA_CHAT_THINK,
             temperature=OLLAMA_CHAT_TEMPERATURE,
             num_predict=num_predict,
@@ -126,6 +136,9 @@ def generate_chat_reply(user_text: str) -> str:
             f"chat_llm_ms={llm_ms:.0f} stream=false model={model} quick={str(use_quick_chat).lower()}"
         )
         reply = _postprocess_chat_reply(reply, allow_greeting=allow_greeting)
+    output = _voice_output.get()
+    if output and output[1]():
+        return reply
     conversation_memory.add_user(user_text)
     conversation_memory.add_assistant(reply)
     return reply
@@ -281,11 +294,12 @@ def _tone_rule(tone: str) -> str:
     return "Держи спокойный дружелюбный нейтральный тон."
 
 
+def _prepare_reply(reply: str) -> str:
+    return _soften_robotic_openings(_soften_formality(reply.strip()))
+
+
 def _postprocess_chat_reply(reply: str, *, allow_greeting: bool) -> str:
-    cleaned = reply.strip()
-    cleaned = _soften_formality(cleaned)
-    cleaned = _soften_robotic_openings(cleaned)
-    cleaned = _shorten_reply(cleaned)
+    cleaned = _shorten_reply(_prepare_reply(reply))
     if allow_greeting:
         return cleaned
 
@@ -345,17 +359,35 @@ def _soften_robotic_openings(text: str) -> str:
     return softened or text.strip()
 
 
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=\S)")
+
+
 def _shorten_reply(text: str) -> str:
     cleaned = " ".join(text.split()).strip()
     if not cleaned:
         return text.strip()
 
-    sentences = re.split(r"(?<=[.!?])\s+", cleaned)
+    sentences = _SENTENCE_BREAK.split(cleaned)
     sentences = [sentence.strip() for sentence in sentences if sentence.strip()]
     if not sentences:
         return cleaned
 
     return " ".join(sentences[:2]).strip()
+
+
+# Only the voice turn that installed these callbacks receives partial replies.
+_voice_output: ContextVar[tuple[Callable[[str], None], Callable[[], bool]] | None] = ContextVar(
+    "voice_output", default=None,
+)
+
+
+@contextmanager
+def spoken_chat(on_sentence: Callable[[str], None], cancelled: Callable[[], bool]):
+    token = _voice_output.set((on_sentence, cancelled))
+    try:
+        yield
+    finally:
+        _voice_output.reset(token)
 
 
 def _generate_chat_reply_streaming(
@@ -364,25 +396,50 @@ def _generate_chat_reply_streaming(
     model: str,
     allow_greeting: bool,
     num_predict: int,
+    keep_alive: str | None = None,
 ) -> str:
     chunks: list[str] = []
     last_preview = ""
     started = time.perf_counter()
     first_token_ms: float | None = None
-    for chunk in generate_stream(
+    output = _voice_output.get()
+    spoken = ""
+    stream = generate_stream(
         prompt,
+        keep_alive=keep_alive,
         model=model,
         think=OLLAMA_CHAT_THINK,
         temperature=OLLAMA_CHAT_TEMPERATURE,
         num_predict=num_predict,
-    ):
-        if first_token_ms is None:
-            first_token_ms = (time.perf_counter() - started) * 1000
-        chunks.append(chunk)
-        preview = _build_stream_preview("".join(chunks))
-        if preview and preview != last_preview:
-            assistant_state.set(AssistantStateName.THINKING, preview)
-            last_preview = preview
+    )
+    try:
+        for chunk in stream:
+            if output and output[1]():
+                return spoken
+            if first_token_ms is None:
+                first_token_ms = (time.perf_counter() - started) * 1000
+            chunks.append(chunk)
+            partial = "".join(chunks)
+            if output and _SENTENCE_BREAK.search(partial):
+                # Match the final two-sentence limit before removing greetings.
+                if len(_SENTENCE_BREAK.split(_prepare_reply(partial), maxsplit=2)) == 3:
+                    break
+                if not spoken:
+                    cleaned = _postprocess_chat_reply(partial, allow_greeting=allow_greeting)
+                    boundary = _SENTENCE_BREAK.search(cleaned)
+                    if boundary:
+                        spoken = cleaned[:boundary.start()]
+                        output[0](spoken)
+            if spoken:
+                continue
+            preview = _build_stream_preview(partial)
+            if preview and preview != last_preview:
+                assistant_state.set(AssistantStateName.THINKING, preview)
+                last_preview = preview
+    finally:
+        close = getattr(stream, "close", None)
+        if close:
+            close()
 
     full_reply = "".join(chunks).strip()
     if first_token_ms is not None:

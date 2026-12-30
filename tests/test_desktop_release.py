@@ -40,7 +40,8 @@ class DesktopReleaseTests(unittest.TestCase):
 
     def test_release_comparison(self):
         from services.desktop_setup import newer
-        self.assertTrue(newer('v0.7.0', '0.7.0-beta.2'))
+        self.assertTrue(newer('v0.7.0-beta.3', '0.7.0-beta.2'))
+        self.assertTrue(newer('v0.7.0', '0.7.0-beta.3'))
         self.assertTrue(newer('v0.10.0', '0.9.0'))
         self.assertFalse(newer('v0.6.0', '0.7.0'))
         self.assertFalse(newer('v0.7.0', '0.7.0'))
@@ -83,3 +84,19 @@ class DesktopReleaseTests(unittest.TestCase):
                      'assets/credentials.json', 'assets/user.sqlite', '../untrusted'):
             self.assertTrue(forbidden(path), path)
         self.assertFalse(forbidden('assets/skins/pixel_vasya/manifest.json'))
+
+
+def test_beta_installer_versions_match_release():
+    from scripts.build_macos_app import EVENTKIT_PURPOSE_STRINGS as info
+
+    root = Path(__file__).resolve().parents[1]
+    version = (root / ".env.example").read_text(encoding="utf-8").splitlines()[0].removeprefix("APP_VERSION=")
+    base, beta = version.split("-beta.")
+    assert info["CFBundleShortVersionString"] == base
+    assert info["CFBundleVersion"] == f"{base}b{beta}"
+    installer = (root / "packaging/windows.iss").read_text(encoding="utf-8").splitlines()
+    assert f"AppVersion={base} Beta {beta}" in installer
+    assert f"VersionInfoVersion={base}.{beta}" in installer
+    assert f'APP_VERSION = "{version}" if getattr(sys, "frozen", False)' in (
+        root / "config/settings.py"
+    ).read_text(encoding="utf-8")

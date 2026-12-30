@@ -14,7 +14,8 @@ def test_generate_sends_requested_model_retention() -> None:
     assert post.call_args.kwargs["json"]["keep_alive"] == "15m"
 
 
-def test_intent_router_requests_retention_for_classification_model() -> None:
+@patch("services.model_memory.read_memory", return_value=(16 * 1024**3, 8 * 1024**3))
+def test_intent_router_requests_retention_for_classification_model(_memory) -> None:
     with patch(
         "core.intent_parser.generate",
         return_value='{"intent":"create_event","data":{"title":"Встреча"}}',

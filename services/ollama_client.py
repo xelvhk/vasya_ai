@@ -129,6 +129,7 @@ def generate_stream(
     think: bool | str | None = None,
     temperature: float | None = None,
     num_predict: int | None = None,
+    keep_alive: str | None = None,
 ):
     ensure_ollama_running()
     payload: dict = {
@@ -136,6 +137,8 @@ def generate_stream(
         "prompt": prompt,
         "stream": True,
     }
+    if keep_alive is not None:
+        payload["keep_alive"] = keep_alive
     if think is not None:
         payload["think"] = think
 

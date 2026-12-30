@@ -8,7 +8,7 @@ $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (!(Test-Path $compiler)) { $compiler = (Get-Command ISCC.exe).Source }
 Invoke-Checked python @('-m','PyInstaller','--noconfirm','--clean','--windowed','--onedir',
     '--name','Vasya AI','--distpath','build/packaging/dist','--workpath','build/packaging/work',
-    '--specpath','build/packaging/spec','--collect-data','faster_whisper','--collect-data','dateparser',
+    '--specpath','build/packaging/spec','--collect-all','wasmtime','--exclude-module','faster_whisper','--collect-data','dateparser',
     '--add-data',"$PWD\assets;assets",'main.py')
 $binary = "$PWD\build\packaging\dist\Vasya AI\Vasya AI.exe"
 function Set-ReleaseSignature([string]$Path) {

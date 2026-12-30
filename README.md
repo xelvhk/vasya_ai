@@ -8,7 +8,7 @@ user's machine; external services are optional.
 
 **Stable release** — `v0.6.0`
 
-**[Vasya AI 0.7.0 Beta 2 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.2)**
+**[Vasya AI 0.7.0 Beta 3 for Mac and Windows](https://github.com/xelvhk/vasya_ai/releases/tag/v0.7.0-beta.3)**
 
 **Language:** English | [Русский](README.ru.md)
 
@@ -152,9 +152,15 @@ Primary technology:
 - Python 3.11+ and PySide6
 - FastAPI
 - Ollama
-- faster-whisper
+- TinyASR (Wasmtime)
 - SQLite
 - sounddevice and scipy
+
+## Live speech recognition
+
+TinyASR runs locally. The first warmup downloads about 35 MiB of verified files from the [TinyASR repository](https://github.com/dkaraush/tinyasr). To prepare the cache before going offline, run `python -m voice.tinyasr` in the project environment. Set `STT_LANGUAGE` to `ru` (default), `en` or `uk` for both commands and subtitles. The bubble shows drafts. Only the final text is sent to the assistant.
+
+For automatic language detection in video subtitles, source installations can opt into Whisper with `python -m pip install -r requirements-whisper.txt` and `STT_BACKEND=whisper` in `.env`. Restart after switching.
 
 ## macOS tester artifact
 
@@ -182,7 +188,7 @@ runtime options you need.
 
 Key groups:
 
-- LLM and voice: `OLLAMA_*`, `WHISPER_*`, `VOICE_*`, `TTS_*`
+- LLM and voice: `OLLAMA_*`, `STT_*`, `VOICE_*`, `TTS_*`
 - Desktop UI: `HOTKEY_*`, `AVATAR_*`
 - Integrations: `GOOGLE_CALENDAR_*`, `NOTION_*`, `GITHUB_*`
 - API: `VASYA_API_AUTH_TOKEN`, `VASYA_API_REQUIRE_AUTH`,

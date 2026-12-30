@@ -1,3 +1,4 @@
+from threading import Event, Lock
 import argparse
 import re
 
@@ -58,7 +59,20 @@ def set_voice_profile(profile_id: str) -> None:
     reset_tts_backend()
 
 
+_stop_lock = Lock()
+_stop_signal = Event()
+
+
+def speech_stop_signal() -> Event:
+    with _stop_lock:
+        return _stop_signal
+
+
 def stop_speaking() -> None:
+    global _stop_signal
+    with _stop_lock:
+        _stop_signal.set()
+        _stop_signal = Event()
     backend = get_tts_backend()
     backend.stop()
 

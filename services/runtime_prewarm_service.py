@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import threading
+import time
+
+from services.model_memory import policy
 
 from config.settings import (
     OLLAMA_FAST_MODEL,
@@ -55,24 +58,23 @@ def _prewarm_ollama() -> None:
         log_voice_event(f"runtime_prewarm_ollama_unavailable error={exc}")
         return
 
-    _prewarm_model(OLLAMA_FAST_MODEL, tag="fast")
-    if VOICE_RUNTIME_PREWARM_OLLAMA_CHAT:
-        chat_model = resolve_chat_model()
-        if chat_model != OLLAMA_FAST_MODEL:
-            _prewarm_model(chat_model, tag="chat")
+    fast = policy.choose(OLLAMA_FAST_MODEL, background=True)
+    if fast.model is None:
+        log_voice_event("runtime_prewarm_skipped reason=memory")
+        return
+    _prewarm_model(fast.model, tag="fast", keep_alive=fast.keep_alive or OLLAMA_FAST_KEEP_ALIVE)
+    if VOICE_RUNTIME_PREWARM_OLLAMA_CHAT and not fast.single_model:
+        chat = policy.choose(resolve_chat_model(), background=True)
+        if chat.model and not chat.single_model and chat.model != fast.model:
+            _prewarm_model(chat.model, tag="chat", keep_alive=chat.keep_alive)
 
 
-def _prewarm_model(model_name: str, *, tag: str) -> None:
+def _prewarm_model(model_name: str, *, tag: str, keep_alive: str | None) -> None:
     try:
-        generate(
-            "ok",
-            model=model_name,
-            think=False,
-            temperature=0.0,
-            num_predict=4,
-            keep_alive=OLLAMA_FAST_KEEP_ALIVE if tag == "fast" else None,
-        )
-        log_voice_event(f"runtime_prewarm_model_ok tag={tag} model={model_name!r}")
+        started = time.perf_counter()
+        generate("", model=model_name, keep_alive=keep_alive)
+        elapsed = (time.perf_counter() - started) * 1000
+        log_voice_event(f"runtime_prewarm_model_ok tag={tag} model={model_name!r} elapsed_ms={elapsed:.0f}")
     except Exception as exc:
         log_voice_event(
             f"runtime_prewarm_model_failed tag={tag} model={model_name!r} "

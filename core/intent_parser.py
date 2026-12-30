@@ -10,6 +10,7 @@ from config.settings import (
 from config.prompts import INTENT_PROMPT_TEMPLATE
 from core.agent_policy import role_spec_block
 from core.models import IntentResult
+from services.model_memory import policy
 from services.ollama_client import generate
 from utils.intent_fastpaths import detect_fast_intent
 from utils.json_utils import extract_json
@@ -37,7 +38,7 @@ def parse_intent(user_text: str) -> IntentResult:
         think=OLLAMA_FAST_THINK,
         temperature=OLLAMA_FAST_TEMPERATURE,
         num_predict=OLLAMA_FAST_NUM_PREDICT,
-        keep_alive=OLLAMA_FAST_KEEP_ALIVE,
+        keep_alive=policy.router_retention(OLLAMA_FAST_KEEP_ALIVE),
     )
     parse_ms = (time.perf_counter() - started) * 1000
     log_voice_event(f"intent_parse_ms={parse_ms:.0f} model={OLLAMA_FAST_MODEL}")

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from config.settings import STT_BACKEND
 from core.orchestrator import process_text_detailed
 from services.chat_service import generate_chat_reply
 from voice.stt import transcribe
@@ -32,7 +33,7 @@ class LLMBackend(Protocol):
 
 @dataclass(frozen=True)
 class DefaultSTTBackend:
-    backend_id: str = "stt.default.faster_whisper"
+    backend_id: str = f"stt.default.{STT_BACKEND}"
 
     def transcribe(self, audio_path: str) -> str:
         return transcribe(audio_path).text

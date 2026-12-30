@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import wave
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import os
 import importlib.util
 import json
+from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -50,6 +53,7 @@ from config.settings import (
     XTTS_SPEED,
 )
 from utils.platform_runtime import get_platform_name
+from voice.models import TranscriptionResult
 from voice.profiles import (
     VoiceProfile,
     get_active_voice_profile,
@@ -65,6 +69,8 @@ from voice.profiles import (
 class RecordingResult:
     filename: str
     rms: float
+    transcription: TranscriptionResult | None = None
+    finalize_ms: float = 0.0
 
 
 class BaseTTSBackend:
@@ -216,6 +222,46 @@ class PiperTTSBackend(BaseTTSBackend):
         self._play_process: subprocess.Popen[str] | None = None
         self._is_playing = False
 
+        self._generation = 0
+        self._synthesis_lock = Lock()
+        self._cached_voice = None
+        self._voice_key = None
+        self._synthesizing = False
+
+    def _render_short(
+        self, model: Path, text: str, path: Path, length_scale: float | None,
+    ) -> None:
+        from piper import PiperVoice, SynthesisConfig
+
+        stat = model.stat()
+        key = (model, stat.st_mtime_ns, stat.st_size)
+        if key != self._voice_key:
+            self._cached_voice = PiperVoice.load(str(model))
+            self._voice_key = key
+        config = SynthesisConfig(
+            speaker_id=int(PIPER_SPEAKER) if PIPER_SPEAKER else None,
+            length_scale=length_scale,
+        )
+        with wave.open(str(path), "wb") as file:
+            self._cached_voice.synthesize_wav(text, file, syn_config=config)
+
+    def _render_cli(self, command: list[str], text: str, generation: int) -> bool:
+        with self._lock:
+            if generation != self._generation:
+                return False
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, text=True)
+            self._tts_process = process
+        try:
+            process.communicate(text, timeout=60)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        finally:
+            with self._lock:
+                self._tts_process = None
+        return process.returncode == 0
+
     def speak(self, text: str, voice: str | None = None, rate: int | None = None) -> None:
         _ = voice, rate
         profile = _resolve_voice_profile(voice)
@@ -244,25 +290,34 @@ class PiperTTSBackend(BaseTTSBackend):
         if length_scale is not None:
             command.extend(["--length_scale", str(length_scale)])
 
-        tts_process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            text=True,
-        )
         with self._lock:
-            self._tts_process = tts_process
+            generation = self._generation
         try:
-            tts_process.communicate(text, timeout=60)
-        finally:
+            # Keep custom binaries and long, interruptible readings on the CLI.
+            embedded = command_prefix == [sys.executable, "-m", "piper"]
+            with self._synthesis_lock:
+                with self._lock:
+                    if generation != self._generation:
+                        return
+                    self._synthesizing = True
+                try:
+                    rendered = False
+                    if embedded and len(text) <= 240 and len(text.splitlines()) == 1:
+                        try:
+                            self._render_short(model_path, text, output_path, length_scale)
+                            rendered = True
+                        except (ImportError, OSError, RuntimeError, ValueError, wave.Error):
+                            self._cached_voice = self._voice_key = None
+                    if not rendered and not self._render_cli(command, text, generation):
+                        return
+                finally:
+                    with self._lock:
+                        self._synthesizing = False
             with self._lock:
-                if self._tts_process is tts_process:
-                    self._tts_process = None
-
-        if not output_path.exists():
-            return
-
-        try:
-            self._play_audio_file(output_path)
+                if generation != self._generation:
+                    return
+            if output_path.is_file() and output_path.stat().st_size > 44:
+                self._play_audio_file(output_path)
         finally:
             with self._lock:
                 self._is_playing = False
@@ -279,6 +334,7 @@ class PiperTTSBackend(BaseTTSBackend):
 
     def stop(self) -> None:
         with self._lock:
+            self._generation += 1
             tts_process = self._tts_process
         if tts_process is not None and tts_process.poll() is None:
             tts_process.terminate()
@@ -304,7 +360,7 @@ class PiperTTSBackend(BaseTTSBackend):
         with self._lock:
             tts_process = self._tts_process
             play_process = self._play_process
-            is_playing = self._is_playing
+            is_playing = self._is_playing or self._synthesizing
         return (
             (tts_process is not None and tts_process.poll() is None)
             or (play_process is not None and play_process.poll() is None)
@@ -667,6 +723,12 @@ class BaseVoiceInputBackend:
         raise NotImplementedError
 
 
+_SHORT_QUERIES = frozenset({
+    "который час", "который сейчас час", "сколько времени", "сколько сейчас времени",
+    "покажи задачи", "покажи мои задачи", "покажи список задач",
+})
+
+
 class SoundDeviceVoiceInputBackend(BaseVoiceInputBackend):
     def record(
         self,
@@ -694,73 +756,110 @@ class SoundDeviceVoiceInputBackend(BaseVoiceInputBackend):
         last_partial_block = 0
         last_partial_text = ""
         stable_partial_repeats = 0
+        previous_preview = ""
+        stable_blocks = 0
 
         def callback(indata, frames, time_info, status) -> None:
             _ = frames, time_info, status
             audio_queue.put(indata.copy())
 
-        with sd.InputStream(
-            samplerate=samplerate,
-            channels=1,
-            dtype="int16",
-            blocksize=blocksize,
-            callback=callback,
-        ):
-            for _ in range(max_blocks):
-                try:
-                    block = audio_queue.get(timeout=1.0)
-                except Empty:
-                    break
+        from voice import stt, tinyasr
 
-                if block is None:
-                    break
-
-                collected_blocks.append(block)
-                float_block = block.astype("float32")
-                block_rms = float(np.sqrt(np.mean(np.square(float_block))))
-
-                if not speech_started and block_rms < VOICE_SILENCE_RMS:
-                    silence_blocks += 1
-                    if silence_blocks >= start_timeout_blocks:
+        transcription = None
+        finalize_ms = 0.0
+        with ExitStack() as stack:
+            stream = None
+            if stt.STT_BACKEND == "tinyasr" and (partial_text_callback or early_stop_callback):
+                stream = tinyasr.Stream(samplerate)
+                stack.callback(stream.close)
+            with sd.InputStream(
+                samplerate=samplerate,
+                channels=1,
+                dtype="int16",
+                blocksize=blocksize,
+                callback=callback,
+            ):
+                for _ in range(max_blocks):
+                    try:
+                        block = audio_queue.get(timeout=1.0)
+                    except Empty:
                         break
-                    continue
 
-                if block_rms >= VOICE_SILENCE_RMS:
-                    if not speech_started and status_callback is not None:
-                        status_callback("Слышу тебя, договаривай...")
-                    speech_started = True
-                    speech_blocks += 1
-                    silence_blocks = 0
-                    if (
-                        partial_text_callback is not None
-                        and VOICE_PARTIAL_STT_ENABLED
-                        and speech_blocks >= min_speech_blocks
-                        and speech_blocks - last_partial_block >= partial_interval_blocks
-                    ):
-                        partial_text = self._build_partial_transcript(
-                            collected_blocks,
-                            samplerate,
-                        )
-                        last_partial_block = speech_blocks
-                        if partial_text and partial_text != last_partial_text:
-                            partial_text_callback(partial_text)
-                            last_partial_text = partial_text
-                            stable_partial_repeats = 1
-                        elif partial_text and partial_text == last_partial_text:
-                            stable_partial_repeats += 1
+                    if block is None:
+                        break
 
+                    collected_blocks.append(block)
+                    if stream is not None:
+                        preview = stream.push(block)
+                        stable_blocks = stable_blocks + 1 if preview == previous_preview else 1
+                        previous_preview = preview
+                        if (VOICE_PARTIAL_STT_ENABLED and partial_text_callback is not None
+                                and preview and preview != last_partial_text):
+                            partial_text_callback(preview)
+                            last_partial_text = preview
+                    float_block = block.astype("float32")
+                    block_rms = float(np.sqrt(np.mean(np.square(float_block))))
+
+                    if not speech_started and block_rms < VOICE_SILENCE_RMS:
+                        silence_blocks += 1
+                        if silence_blocks >= start_timeout_blocks:
+                            break
+                        continue
+
+                    if block_rms >= VOICE_SILENCE_RMS:
+                        if not speech_started and status_callback is not None:
+                            status_callback("Слышу тебя, договаривай...")
+                        speech_started = True
+                        speech_blocks += 1
+                        silence_blocks = 0
                         if (
-                            partial_text
-                            and VOICE_EARLY_FAST_INTENT_ENABLED
-                            and early_stop_callback is not None
-                            and stable_partial_repeats >= VOICE_EARLY_FAST_INTENT_MIN_REPEATS
-                            and early_stop_callback(partial_text)
+                            stream is None
+                            and partial_text_callback is not None
+                            and VOICE_PARTIAL_STT_ENABLED
+                            and speech_blocks >= min_speech_blocks
+                            and speech_blocks - last_partial_block >= partial_interval_blocks
+                        ):
+                            partial_text = self._build_partial_transcript(
+                                collected_blocks,
+                                samplerate,
+                            )
+                            last_partial_block = speech_blocks
+                            if partial_text and partial_text != last_partial_text:
+                                partial_text_callback(partial_text)
+                                last_partial_text = partial_text
+                                stable_partial_repeats = 1
+                            elif partial_text and partial_text == last_partial_text:
+                                stable_partial_repeats += 1
+
+                            if (
+                                partial_text
+                                and VOICE_EARLY_FAST_INTENT_ENABLED
+                                and early_stop_callback is not None
+                                and stable_partial_repeats >= VOICE_EARLY_FAST_INTENT_MIN_REPEATS
+                                and early_stop_callback(partial_text)
+                            ):
+                                break
+                    elif speech_started:
+                        silence_blocks += 1
+                        endpoint = (
+                            stream is not None and stream.transcript.ended
+                            and silence_blocks >= 4
+                        )
+                        if speech_blocks >= min_speech_blocks and (
+                            endpoint or silence_blocks >= silence_blocks_to_stop
+                            or (stream is not None and VOICE_EARLY_FAST_INTENT_ENABLED
+                                and silence_blocks >= 5 and stable_blocks >= 3
+                                and previous_preview.casefold().strip().rstrip(".!?") in _SHORT_QUERIES)
                         ):
                             break
-                elif speech_started:
-                    silence_blocks += 1
-                    if speech_blocks >= min_speech_blocks and silence_blocks >= silence_blocks_to_stop:
-                        break
+
+            if stream is not None:
+                started = time.perf_counter()
+                text = stream.finish()
+                finalize_ms = (time.perf_counter() - started) * 1000
+                transcription = TranscriptionResult(text, stt.STT_LANGUAGE, None, None)
+                if text and early_stop_callback and partial_text_callback is None:
+                    early_stop_callback(text)
 
         if collected_blocks:
             recording = np.concatenate(collected_blocks, axis=0)
@@ -776,7 +875,7 @@ class SoundDeviceVoiceInputBackend(BaseVoiceInputBackend):
             if float_audio.size
             else 0.0
         )
-        return RecordingResult(filename=filename, rms=rms)
+        return RecordingResult(filename=filename, rms=rms, transcription=transcription, finalize_ms=finalize_ms)
 
     def _build_partial_transcript(
         self,

@@ -20,18 +20,30 @@ def has_model(model, names):
     return model in names or (":" not in model and f"{model}:latest" in names)
 
 
+class InterruptedPull(RuntimeError):
+    pass
+
+
 def consume_pull(lines, progress):
     for line in lines:
         if not line:
             continue
-        data = json.loads(line)
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise InterruptedPull("Incomplete Ollama response") from exc
+        if not isinstance(data, dict):
+            raise InterruptedPull("Invalid Ollama response")
         if data.get("error"):
+            error = str(data["error"]).lower()
+            if any(key in error for key in ("timeout", "connection", "eof", "network", "dial tcp", "no such host")):
+                raise InterruptedPull("Ollama download interrupted")
             raise RuntimeError("Ollama rejected download")
         if data.get("status") == "success":
             return
         if data.get("total", 0) > 0:
             progress(min(100, max(0, int(100 * data.get("completed", 0) / data["total"]))))
-    raise RuntimeError("Incomplete download")
+    raise InterruptedPull("Incomplete download")
 
 
 def prepare_model(url, model, download, progress):

@@ -1,0 +1,37 @@
+name: Smart setup recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test/ollama-recovery']
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      OLLAMA_URL: 'http://127.0.0.1:11434/api/generate'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ runner.os == 'macOS' && '3.14' || '3.11' }}
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pytest>=8,<10"
+      - name: Verify setup logic
+        run: python -m pytest -q tests/test_setup_smoke.py tests/test_ollama_install.py tests/test_smart_setup.py tests/test_setup_dialog.py
+      - name: Clean install, crash, HTTP resume, interrupted model pull and inference
+        env:
+          SETUP_HOST: ${{ runner.environment }}
+          VASYA_APP_DATA_DIR: ${{ runner.temp }}/vasya-recovery
+        run: python -u -m scripts.smoke_smart_setup

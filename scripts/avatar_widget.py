@@ -940,10 +940,12 @@ def main() -> None:
             self._update_bubble()
             self._start_hotkey_listener()
             self._setup_tray()
+            from services.smart_setup import runner as setup_runner
+            setup_runner.start()  # No-op without an approved, unfinished plan.
             returning_user = self._first_run_done
             self._maybe_run_onboarding()
             self._preload_avatar_packs()
-            if returning_user and VOICE_RUNTIME_PREWARM_ON_WIDGET_START:
+            if returning_user and VOICE_RUNTIME_PREWARM_ON_WIDGET_START and not setup_runner.running:
                 start_runtime_prewarm_async()
             start_memory_background_scheduler()
 

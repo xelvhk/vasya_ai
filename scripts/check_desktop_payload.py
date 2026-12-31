@@ -8,7 +8,7 @@ def forbidden(name: str) -> bool:
     path = PurePosixPath(name.replace(chr(92), "/").lower())
     return (
         path.is_absolute() or ".." in path.parts
-        or path.name in {"token.json", "credentials.json", "input.wav", "desktop-model.txt",
+        or path.name in {"token.json", "credentials.json", "input.wav", "desktop-model.txt", "approved-setup.json",
                          "avatar_widget.json", "user_profile.json", ".ds_store"}
         or path.name.startswith(".env")
         or path.suffix in {".db", ".sqlite", ".sqlite3", ".p12", ".pfx", ".key"}

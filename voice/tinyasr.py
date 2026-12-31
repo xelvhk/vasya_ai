@@ -39,6 +39,20 @@ def asset(name: str) -> bytes:
     target = CACHE / name
     if target.exists():
         return verified(target)
+    if not APP_PATHS.source_compat:
+        raise RuntimeError("Установи TinyASR в окне «Первый запуск и обновления».")
+    return install_asset(name)
+
+
+def install_asset(name: str) -> bytes:
+    if name not in DIGESTS:
+        raise ValueError("Unknown TinyASR asset")
+    target = CACHE / name
+    if target.is_file():
+        try:
+            return verified(target)
+        except ValueError:
+            pass  # Replace corrupt assets only after a verified download.
     CACHE.mkdir(parents=True, exist_ok=True)
     wasm = name.endswith(".wasm")
     source = "web/" + name if wasm else "models/" + name + ".gz"
@@ -236,5 +250,7 @@ def segments(path):
 
 
 if __name__ == "__main__":
+    for name in DIGESTS:
+        install_asset(name)
     runtime()
     print("TinyASR ready:", CACHE)

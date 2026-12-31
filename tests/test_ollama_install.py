@@ -67,3 +67,20 @@ def test_wrong_range_is_never_appended(tmp_path):
     with pytest.raises(requests.ConnectionError):
         install.download(pkg, tmp_path, Mock(), get=Mock(return_value=response(b"abc", 206, "bytes 0-2/6")))
     assert not (tmp_path / pkg.name).exists()
+
+
+def test_mac_starts_bundled_server_without_gui(tmp_path, monkeypatch):
+    app = tmp_path / "Ollama.app"
+    cli = app / "Contents/Resources/ollama"
+    cli.parent.mkdir(parents=True)
+    cli.touch()
+    monkeypatch.setattr(install, "existing", lambda: app)
+    monkeypatch.setattr(install.subprocess, "run", Mock(side_effect=AssertionError))
+    launch = Mock()
+    monkeypatch.setattr(install.subprocess, "Popen", launch)
+    monkeypatch.setattr(install.time, "sleep", Mock())
+    monkeypatch.setenv("OLLAMA_HOST", "0.0.0.0")
+    install.ensure_server(False, tmp_path, Mock(side_effect=[False, False, True]), Mock())
+    launch.assert_called_once()
+    assert launch.call_args.args[0] == [cli, "serve"]
+    assert launch.call_args.kwargs["env"]["OLLAMA_HOST"] == "127.0.0.1:11434"

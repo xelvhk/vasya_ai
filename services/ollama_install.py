@@ -142,13 +142,16 @@ def ensure_server(approved, cache, probe, progress):
     if probe():
         return
     progress("Запускаю локальную Ollama…")
+    # First launch of the macOS GUI may wait for a Move to Applications dialog.
+    # Start the bundled server directly, including after a setup restart.
     if app.suffix == ".app":
-        subprocess.run(["/usr/bin/open", "-g", app], check=True, timeout=30)
-    else:
-        env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434")
-        subprocess.Popen([app, "serve"], env=env, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        app = app / "Contents/Resources/ollama"
+        if not app.is_file():
+            raise SetupError("В Ollama.app нет сервера. Проверь установку Ollama.")
+    env = dict(os.environ, OLLAMA_HOST="127.0.0.1:11434")
+    subprocess.Popen([app, "serve"], env=env, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     for _ in range(30):
         time.sleep(1)
         if probe():

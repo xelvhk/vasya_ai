@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ['scripts/**', 'voice/**', 'services/desktop_setup.py', 'config/**', 'packaging/**', 'requirements*.txt', '.github/workflows/desktop.yml']
   push:
-    branches: ['desktop-release']
+    branches: ['desktop-release', 'test/desktop-first-run']
     tags: ['v0.7.0', 'v0.7.0-beta.*']
 permissions:
   contents: read
@@ -66,6 +66,13 @@ jobs:
           ./scripts/build_windows.ps1
           ./scripts/smoke_windows.ps1
           (Get-FileHash -Algorithm SHA256 'build/packaging/release/Vasya-Setup-x64.exe').Hash
+      - name: Prepare approved setup fixture for installed app
+        if: github.ref == 'refs/heads/test/desktop-first-run'
+        env:
+          VASYA_APP_DATA_DIR: ${{ runner.temp }}/fixture
+        run: |
+          python -c "from services import smart_setup as s; import platform; s.save(s.Plan(platform.system(), True, s.LIGHT, (s.LIGHT,), tuple(s.SPEECH_BYTES), activate=True))"
+          python -c "import os, shutil; shutil.copy(os.environ['VASYA_APP_DATA_DIR'] + '/data/approved-setup.json', 'build/packaging/release/')"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.os }}
@@ -74,6 +81,91 @@ jobs:
             build/packaging/release/*.dmg
             build/packaging/release/*.zip
             build/packaging/release/*.exe
+
+            build/packaging/release/approved-setup.json
+
+  installed:
+    if: github.ref == 'refs/heads/test/desktop-first-run'
+    needs: package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    timeout-minutes: 30
+    env:
+      VASYA_VERIFY_STT_RUNTIME: '1'
+      VOICE_RUNTIME_PREWARM_ENABLED: 'false'
+      MORNING_SHOW_PREWARM_ENABLED: 'false'
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_HOST: '127.0.0.1:11434'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/smoke_installed.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: packages
+      - name: Install native package and check permissions
+        if: runner.os == 'macOS'
+        env:
+          SETUP_HOST: ${{ runner.environment }}
+        run: |
+          image="packages/Vasya-AI-macOS-arm64-unsigned.dmg"
+          shasum -a 256 "$image"
+          hdiutil verify "$image"
+          mkdir "$RUNNER_TEMP/pkg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/pkg" "$image"
+          app="$HOME/Applications/Vasya AI.app"
+          mkdir -p "$HOME/Applications"
+          test ! -e "$app"
+          ditto "$RUNNER_TEMP/pkg/Vasya AI.app" "$app"
+          hdiutil detach "$RUNNER_TEMP/pkg"
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute --verbose "$app" || echo "::warning::Gatekeeper did not approve tester build"
+          for key in NSMicrophoneUsageDescription NSCalendarsFullAccessUsageDescription NSRemindersFullAccessUsageDescription; do
+            test -n "$(plutil -extract "$key" raw "$app/Contents/Info.plist")"
+          done
+          hdiutil create -size 256m -fs HFS+ -volname VasyaSmall "$RUNNER_TEMP/small.dmg"
+          mkdir "$RUNNER_TEMP/small"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/small" "$RUNNER_TEMP/small.dmg"
+          trap 'hdiutil detach "$RUNNER_TEMP/small"' EXIT
+          python3 scripts/smoke_installed.py "$app/Contents/MacOS/Vasya AI" "$RUNNER_TEMP/small"
+      - name: Install per-user EXE and check permissions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SETUP_HOST: ${{ runner.environment }}
+        run: |
+          $installer = Resolve-Path packages/Vasya-Setup-x64.exe
+          Get-FileHash $installer
+          (Get-AuthenticodeSignature $installer).Status
+          $app = "$env:LOCALAPPDATA\Programs\Vasya AI\Vasya AI.exe"
+          if ((Test-Path $app) -or (Test-Path V:\)) { throw 'Occupied test target' }
+          $process = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($process.ExitCode -or !(Test-Path $app)) { throw 'Per-user installation failed' }
+          (Get-AuthenticodeSignature $app).Status
+          $device = "$env:RUNNER_TEMP\small.vhd"
+          @(
+            "create vdisk file=`"$device`" maximum=256 type=expandable"
+            "select vdisk file=`"$device`""
+            "attach vdisk"
+            "create partition primary"
+            "format fs=ntfs quick"
+            "assign letter=V"
+          ) | Set-Content "$env:RUNNER_TEMP\disk.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\disk.txt"
+          if ($LASTEXITCODE -or !(Test-Path V:\)) { throw 'No isolated test volume' }
+          try {
+            python scripts/smoke_installed.py $app 'V:\'
+            if ($LASTEXITCODE) { throw 'Installed app check failed' }
+          } finally {
+            Dismount-DiskImage -ImagePath $device
+          }
 
   draft:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'

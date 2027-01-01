@@ -167,3 +167,20 @@ def test_corrupt_speech_asset_is_repaired_only_with_consent(env, monkeypatch):
     source.assert_not_called()
     setup.tinyasr.install_asset(name)
     assert name not in setup.preview(8).speech
+
+
+def test_packaged_setup_diagnostics(env, monkeypatch):
+    plan = setup.preview(8)
+    runner = setup.SetupRunner()
+    monkeypatch.setattr(setup, "available_space", lambda: 0)
+    runner._worker(plan)
+    report = env.log_file("setup-result.txt")
+    assert not report.exists()
+    monkeypatch.setenv("VASYA_VERIFY_STT_RUNTIME", "1")
+    runner._worker(None)
+    assert "Недостаточно места" in report.read_text(encoding="utf-8")
+    monkeypatch.setattr(setup, "available_space", lambda: 10**11)
+    monkeypatch.setattr(setup.tinyasr, "install_asset", Mock(side_effect=PermissionError))
+    runner._worker(None)
+    assert "Нет доступа на запись" in report.read_text(encoding="utf-8")
+    assert setup.pending() == plan

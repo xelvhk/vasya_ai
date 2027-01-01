@@ -173,6 +173,11 @@ class SetupRunner:
         except OSError:
             self.message = "Не удалось записать состояние установки."
         finally:
+            if os.getenv("VASYA_VERIFY_STT_RUNTIME") == "1":
+                try:
+                    APP_PATHS.log_file("setup-result.txt").write_text(self.message, encoding="utf-8")
+                except OSError:
+                    pass
             self.running = False
 
     def cancel(self):
@@ -213,6 +218,9 @@ class SetupRunner:
                 pass
             except subprocess.SubprocessError:
                 self.message = "Ollama не установлена. Проверь разрешения системы и нажми «Продолжить»."
+                return
+            except PermissionError:
+                self.message = "Нет доступа на запись. Проверь права на папку установки и кэш."
                 return
             except (ValueError, RuntimeError, OSError, KeyError, TypeError):
                 self.message = "Шаг не завершён. Проверь доступ к диску и разрешения установки."
